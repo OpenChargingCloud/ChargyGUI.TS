@@ -13,9 +13,12 @@
   "sideEffects": false,
   "files": [
     "dist",
+    "images",
     "README.md",
+    "CHANGELOG.md",
     "SECURITY.md",
-    "LICENSE"
+    "LICENSE",
+    "documentation/AUDIT.md"
   ],
   "exports": {
     ".": {
@@ -45,7 +48,9 @@
     "sbom": "node scripts/generate-sbom.mjs",
     "checksums": "node scripts/verify-reproducible-build.mjs --checksums-only",
     "verify:reproducible": "node scripts/verify-reproducible-build.mjs",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "prepare": "npm run build",
+    "prepublishOnly": "npm run verify"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
