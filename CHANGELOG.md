@@ -10,6 +10,17 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.1.1] - 2026-11-29
+
+### Fixed
+
+- Enable `"inlineSources": true` in `tsconfig.build.json` so all emitted
+  `dist/*.js.map` source maps embed `sourcesContent` directly. This eliminates
+  40 `source-map-loader` warnings in downstream bundlers (e.g., `ChargyDesktopApp`
+  / webpack) where `src/` is intentionally not published in the npm tarball, and
+  enables full DevTools debugging out of the box.
+
+
 ## [0.1.0] - 2026-11-29
 
 Initial public release of **`@open-charging-cloud/chargy-gui`**, providing the
@@ -71,5 +82,6 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/releases/tag/v0.1.0
