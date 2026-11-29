@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/ci.yml)
 [![Nightly](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/nightly.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/nightly.yml)
-[![Audit: PTB / EU CRA](https://img.shields.io/badge/Audit-PTB%20%2F%20EU%20CRA-informational.svg)](documentation/AUDIT.md)
+[![Audit: PTB / EU MID / EU CRA](https://img.shields.io/badge/Audit-PTB%20%2F%20EU%20MID%20%2F%20EU%20CRA-informational.svg)](documentation/AUDIT.md)
 
 Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for the Chargy Transparency Software family (**ChargyWebApp**, **ChargyDesktopApp**, **ChargyMobileApp**).
 
