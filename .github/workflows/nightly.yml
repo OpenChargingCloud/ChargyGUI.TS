@@ -1,0 +1,208 @@
+name: Nightly
+
+# The counterpart to ci.yml: catches runner image updates, upstream dependency
+# drift across '^' ranges, and newly published npm advisories independently of
+# PR/push gates.
+on:
+  schedule:
+    # 02:53 UTC — staggered slightly from ChargyCore.TS (02:43 UTC).
+    - cron: '53 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '22.18'
+            leg: ubuntu-node-22.18
+          - os: ubuntu-latest
+            node: '26'
+            leg: ubuntu-node-26
+          - os: windows-latest
+            node: '24'
+            leg: windows-node-24
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ChargyGUI.TS
+
+      - name: Detect local sibling ChargyCore.TS dependency
+        id: core_dep
+        shell: bash
+        run: |
+          if grep -q '"file:../ChargyCore.TS"' ChargyGUI.TS/package.json; then
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout sibling ChargyCore.TS (when referenced via file:../ChargyCore.TS)
+        if: steps.core_dep.outputs.local == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          path: ChargyCore.TS
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: ChargyGUI.TS/package-lock.json
+
+      - name: Install and build sibling ChargyCore.TS
+        if: steps.core_dep.outputs.local == 'true'
+        working-directory: ChargyCore.TS
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install dependencies (locked)
+        working-directory: ChargyGUI.TS
+        run: npm ci
+
+      - name: Typecheck and lint
+        working-directory: ChargyGUI.TS
+        run: npm run typecheck && npm run lint
+
+      - name: Test
+        working-directory: ChargyGUI.TS
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=artifacts/nightly-${{ matrix.leg }}.xml
+
+      - name: Build & reproducible check
+        working-directory: ChargyGUI.TS
+        run: npm run verify:reproducible
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-results-${{ matrix.leg }}
+          path: ChargyGUI.TS/artifacts/*.xml
+
+  floating-dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ChargyGUI.TS
+
+      - name: Detect local sibling ChargyCore.TS dependency
+        id: core_dep
+        shell: bash
+        run: |
+          if grep -q '"file:../ChargyCore.TS"' ChargyGUI.TS/package.json; then
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout sibling ChargyCore.TS (when referenced via file:../ChargyCore.TS)
+        if: steps.core_dep.outputs.local == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          path: ChargyCore.TS
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
+      - name: Install and build sibling ChargyCore.TS
+        if: steps.core_dep.outputs.local == 'true'
+        working-directory: ChargyCore.TS
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install newest permitted dependencies
+        working-directory: ChargyGUI.TS
+        run: npm install --no-package-lock
+
+      - name: Typecheck, lint, test and build
+        working-directory: ChargyGUI.TS
+        run: npm run verify
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ChargyGUI.TS
+
+      - name: Detect local sibling ChargyCore.TS dependency
+        id: core_dep
+        shell: bash
+        run: |
+          if grep -q '"file:../ChargyCore.TS"' ChargyGUI.TS/package.json; then
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout sibling ChargyCore.TS (when referenced via file:../ChargyCore.TS)
+        if: steps.core_dep.outputs.local == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          path: ChargyCore.TS
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ChargyGUI.TS/package-lock.json
+
+      - name: Install and build sibling ChargyCore.TS
+        if: steps.core_dep.outputs.local == 'true'
+        working-directory: ChargyCore.TS
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install dependencies (locked)
+        working-directory: ChargyGUI.TS
+        run: npm ci
+
+      - name: Audit
+        working-directory: ChargyGUI.TS
+        run: |
+          npm audit --omit=dev --json > audit-prod.json || true
+          npm audit            --json > audit-all.json  || true
+          node -e '
+            const fs = require("fs");
+            const render = (file, title) => {
+              let report;
+              try { report = JSON.parse(fs.readFileSync(file, "utf8")); }
+              catch { return `### ${title}\n\nCould not be read.\n`; }
+              const counts = report.metadata?.vulnerabilities ?? {};
+              const rows   = Object.values(report.vulnerabilities ?? {})
+                                   .map(v => `| \`${v.name}\` | ${v.severity} | ${v.fixAvailable ? "yes" : "**no**"} |`);
+              return `### ${title}\n\n`
+                   + `critical ${counts.critical ?? 0} · high ${counts.high ?? 0} · `
+                   + `moderate ${counts.moderate ?? 0} · low ${counts.low ?? 0}\n\n`
+                   + (rows.length ? `| Package | Severity | Fix available |\n| --- | --- | --- |\n${rows.join("\n")}\n` : `Nothing reported.\n`);
+            };
+            console.log("## npm audit\n");
+            console.log(render("audit-prod.json", "Runtime dependencies"));
+            console.log(render("audit-all.json",  "Including build-time dependencies"));
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload audit reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-audit
+          path: ChargyGUI.TS/audit-*.json
