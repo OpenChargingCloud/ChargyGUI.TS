@@ -1,18 +1,17 @@
-# ChargyGUI.TS
+# Chargy GUI - TypeScript
 
 [![CI](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/ci.yml)
 [![Nightly](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/nightly.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyGUI.TS/actions/workflows/nightly.yml)
-[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE)
-[![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-brightgreen.svg)](package.json)
-[![Audit: PTB / EU CRA](https://img.shields.io/badge/Audit-PTB%20%2F%20EU%20CRA-informational.svg)](documentation/AUDIT.md)
+[![Audit: PTB / EU MID / EU CRA](https://img.shields.io/badge/Audit-PTB%20%2F%20EU%20MID%20%2F%20EU%20CRA-informational.svg)](documentation/AUDIT.md)
 
 Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for the Chargy Transparency Software family (**ChargyWebApp**, **ChargyDesktopApp**, **ChargyMobileApp**).
+
 
 ## Software Separation (WELMEC 7.2 / PTB-A 50.7)
 
 `ChargyGUI.TS` establishes a strict three-layer architectural boundary:
 
-1. **`@open-charging-cloud/chargy-core`** – 100% DOM- and HTML-free metrological parsing, signature verification (`@noble/curves`, `@noble/hashes`, `@noble/post-quantum`, strict ASN.1 DER), and structured verification detail models (`IMeasurementDetailModel`).
+1. [**`@open-charging-cloud/chargy-core`**](https://github.com/OpenChargingCloud/ChargyCore.TS) – 100% DOM- and HTML-free metrological parsing, signature verification (`@noble/curves`, `@noble/hashes`, `@noble/post-quantum`, strict ASN.1 DER), and structured verification detail models (`IMeasurementDetailModel`).
 2. **`@open-charging-cloud/chargy-gui`** – Safe, XSS-free DOM rendering & shared UI/trust layer:
    - Measurement details renderer (`renderMeasurementDetails`, `renderMeasurementValueDetails`)
    - Safe DOM helpers (`domHelpers`) & session UI registry (`SessionElementRegistry`)
@@ -20,6 +19,7 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
    - Shared WWCP-POI verification, trust store, anchor/witness management, live POI session, station proof, historical evidence, price publication & UI panels (`sessionPOIPanel`, `stationProofPanel`, `trustAnchorDataView`, `historicalSessionPanel`, `sessionPricePanel`, `trustManagement`, `livePOISession`, `poiTrustContext`, `poiTransport`, etc.)
    - Re-exports `@open-charging-cloud/chargy-core`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, and `./wwcp-poi` (single-instance `@open-charging-cloud/wwcp-poi`).
 3. **Platform Shells (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`)** – Thin platform adapters for Browser, Electron (injecting `setDefaultPOIFetch(poiFetch)`), and Cordova.
+
 
 ## Scripts
 
@@ -32,6 +32,18 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 - `npm run checksums` – generate SHA-256/SHA-512 checksum manifests for the current build
 - `npm run sbom` – generate deterministic CycloneDX 1.6 (`artifacts/sbom.cdx.json`) and SPDX 2.3 (`artifacts/sbom.spdx.json`) SBOMs
 
+
 ## Audit & Compliance Documentation
 
 See [documentation/AUDIT.md](documentation/AUDIT.md) for the PTB (EU MID / WELMEC 7.2 / PTB-A 50.7) and EU CRA audit guide, including architectural layer separation, traceability matrix, cryptography inventory, SBOM generation, and reproducible build verification.
+
+
+## Funding
+
+This Open Source project is partially funded by the [NGI Zero Commons Fund](https://nlnet.nl/commonsfund/) as part of our [EVQI project](https://nlnet.nl/project/EVQI/).
+
+We also appreciate any additional funding and long-term support for the Chargy family, for example via [GitHub Sponsors](https://github.com/sponsors/GraphDefined), as it helps us keep the project sustainable, independent and useful for the entire e-mobility community.
+
+<center>
+  <img src="images/NGI0_tag.svg" height="30">
+</center>
