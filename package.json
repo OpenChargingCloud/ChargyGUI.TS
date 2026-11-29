@@ -1,0 +1,72 @@
+{
+  "name": "@open-charging-cloud/chargy-gui",
+  "version": "0.1.0",
+  "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "author": "GraphDefined GmbH",
+  "homepage": "https://github.com/OpenChargingCloud/ChargyGUI.TS",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenChargingCloud/ChargyGUI.TS.git"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./wwcp-poi": {
+      "types": "./dist/wwcpPoi.d.ts",
+      "import": "./dist/wwcpPoi.js",
+      "default": "./dist/wwcpPoi.js"
+    },
+    "./i18n.json": "./dist/core/i18n.json",
+    "./validationRules.json": "./dist/core/validationRules.json",
+    "./core/package.json": "./dist/core/package.json",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "scripts": {
+    "clean": "rimraf dist",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/sync-core-assets.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run",
+    "sbom": "node scripts/generate-sbom.mjs",
+    "checksums": "node scripts/verify-reproducible-build.mjs --checksums-only",
+    "verify:reproducible": "node scripts/verify-reproducible-build.mjs",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@open-charging-cloud/chargy-core": "file:../ChargyCore.TS",
+    "@open-charging-cloud/wwcp-poi": "^0.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@oozcitak/dom": "3.0.0",
+    "@types/node": "^26.6.6",
+    "eslint": "^10.14.0",
+    "globals": "^17.14.0",
+    "rimraf": "^6.1.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

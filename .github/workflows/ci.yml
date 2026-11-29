@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: '22.18'
+            leg: ubuntu-node-22.18
+          - os: ubuntu-latest
+            node: '26'
+            leg: ubuntu-node-26
+          - os: windows-latest
+            node: '24'
+            leg: windows-node-24
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ChargyGUI.TS
+
+      - name: Detect local sibling ChargyCore.TS dependency
+        id: core_dep
+        shell: bash
+        run: |
+          if grep -q '"file:../ChargyCore.TS"' ChargyGUI.TS/package.json; then
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout sibling ChargyCore.TS (when referenced via file:../ChargyCore.TS)
+        if: steps.core_dep.outputs.local == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          path: ChargyCore.TS
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: ChargyGUI.TS/package-lock.json
+
+      - name: Install and build sibling ChargyCore.TS
+        if: steps.core_dep.outputs.local == 'true'
+        working-directory: ChargyCore.TS
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install dependencies (locked)
+        working-directory: ChargyGUI.TS
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: ChargyGUI.TS
+        run: npm run typecheck
+
+      - name: Lint
+        working-directory: ChargyGUI.TS
+        run: npm run lint
+
+      - name: Test
+        working-directory: ChargyGUI.TS
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=artifacts/test-${{ matrix.leg }}.xml
+
+      - name: Build
+        working-directory: ChargyGUI.TS
+        run: npm run build
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.leg }}
+          path: ChargyGUI.TS/artifacts/*.xml
+
+  supply-chain-audit:
+    # Verifies deterministic two-pass builds, SHA-256/SHA-512 artifact
+    # checksums, and CycloneDX 1.6 + SPDX 2.3 SBOM generation for PTB
+    # (WELMEC 7.2 / PTB-A 50.7) and EU CRA (Regulation (EU) 2024/2847) audits.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ChargyGUI.TS
+
+      - name: Detect local sibling ChargyCore.TS dependency
+        id: core_dep
+        shell: bash
+        run: |
+          if grep -q '"file:../ChargyCore.TS"' ChargyGUI.TS/package.json; then
+            echo "local=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "local=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout sibling ChargyCore.TS (when referenced via file:../ChargyCore.TS)
+        if: steps.core_dep.outputs.local == 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          path: ChargyCore.TS
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.18'
+          cache: npm
+          cache-dependency-path: ChargyGUI.TS/package-lock.json
+
+      - name: Install and build sibling ChargyCore.TS
+        if: steps.core_dep.outputs.local == 'true'
+        working-directory: ChargyCore.TS
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install dependencies (locked)
+        working-directory: ChargyGUI.TS
+        run: npm ci
+
+      - name: Verify reproducible two-pass build and generate checksums
+        working-directory: ChargyGUI.TS
+        run: npm run verify:reproducible
+
+      - name: Independently verify SHA-256 and SHA-512 checksum manifests
+        working-directory: ChargyGUI.TS
+        run: |
+          sha256sum -c artifacts/SHA256SUMS.txt
+          sha512sum -c artifacts/SHA512SUMS.txt
+
+      - name: Generate CycloneDX 1.6 and SPDX 2.3 SBOMs
+        working-directory: ChargyGUI.TS
+        run: |
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom
+
+      - name: Verify SBOM determinism across repeated generation
+        working-directory: ChargyGUI.TS
+        run: |
+          cp artifacts/sbom.cdx.json artifacts/sbom.cdx.pass1.json
+          cp artifacts/sbom.spdx.json artifacts/sbom.spdx.pass1.json
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom
+          cmp -s artifacts/sbom.cdx.pass1.json artifacts/sbom.cdx.json
+          cmp -s artifacts/sbom.spdx.pass1.json artifacts/sbom.spdx.json
+          rm -f artifacts/sbom.cdx.pass1.json artifacts/sbom.spdx.pass1.json
+
+      - name: Audit production dependency tree
+        working-directory: ChargyGUI.TS
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Upload SBOMs and checksum manifests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: audit-supply-chain-artifacts
+          path: |
+            ChargyGUI.TS/artifacts/sbom.cdx.json
+            ChargyGUI.TS/artifacts/sbom.spdx.json
+            ChargyGUI.TS/artifacts/SHA256SUMS.txt
+            ChargyGUI.TS/artifacts/SHA512SUMS.txt
+            ChargyGUI.TS/artifacts/build-manifest.json
