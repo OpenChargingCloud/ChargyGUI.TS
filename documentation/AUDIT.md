@@ -15,7 +15,7 @@ Dieses Dokument ist der zentrale Audit-Leitfaden für die Bibliothek **`@open-ch
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Tests/Build) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Source Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core` (Schicht 1 — eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi` (Single-Instance POI-Verifikation), `@noble/hashes` (HMAC-SHA-256) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.19.0` (Schicht 1 — eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.2.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### Normative Referenzen
@@ -213,15 +213,13 @@ Für eine lückenlose Nachvollziehbarkeit sowohl im PTB-Einfrierprozess (Softwar
 | `npm run verify` | `typecheck && lint && test && build` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Vitest-Suite (4 Suites / 23 Tests inkl. XSS-/SSRF-/Integritäts-Audit) und Build (`dist/` + `dist/core/*`) |
 | `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht **jede einzelne Ausgabedatei Byte-für-Byte** (SHA-512, aktuell **167 Dateien**) und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt` sowie `artifacts/build-manifest.json` |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
-| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) direkt aus `package.json` und `package-lock.json` (aktuell **8 Runtime-Komponenten**, inkl. Auflösung lokaler `file:`-Links sowie Unterstützung für `SOURCE_DATE_EPOCH`) |
-
-> **Hinweis zur SBOM-Komposition mit `ChargyCore.TS`:** Während der parallelen Entwicklung kann `@open-charging-cloud/chargy-core` in `package.json` über `file:../ChargyCore.TS` referenziert sein; `scripts/generate-sbom.mjs` löst diesen Lockfile-Link auf Version und Lizenz von `@open-charging-cloud/chargy-core` auf. Für eine vollständige Lieferketten-Auditierung (und vor jedem offiziellen npm-Release / PTB-Freeze) wird `@open-charging-cloud/chargy-core` auf eine feste Registry-Version mit SHA-512-Integrity-Hash gepinnt und gemeinsam mit der eigenen SBOM aus `ChargyCore.TS/artifacts/sbom.{cdx,spdx}.json` ausgewertet.
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) direkt aus `package.json` und `package-lock.json` (aktuell **41 Runtime-/Optional-Komponenten** inkl. vollständigem transitivem Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.19.0`, SHA-512-Integrity-Hashes sowie `SOURCE_DATE_EPOCH`-Unterstützung) |
 
 ### 6.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
 Neben der Multi-OS-/Multi-Node-Testmatrix (`ubuntu-latest` Node 22.18 & 26, `windows-latest` Node 24) führt der Job **`supply-chain-audit`** bei jedem Push und Pull Request aus:
 
-1. `npm ci` (strikte Lockfile-Installation; bei aktiver `file:../ChargyCore.TS`-Referenz inkl. vorgelagertem Checkout & Build von `ChargyCore.TS`)
+1. `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
 2. `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über alle Build-Artefakte in `dist/` inkl. `dist/core/*` + veröffentlichte Paketdateien)
 3. Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c artifacts/SHA256SUMS.txt && sha512sum -c artifacts/SHA512SUMS.txt`
 4. Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom` und anschließender Byte-Vergleich (`cmp -s`) über eine zweite Generierung
