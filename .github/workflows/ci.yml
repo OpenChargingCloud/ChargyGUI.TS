@@ -83,6 +83,11 @@ jobs:
           sha256sum -c artifacts/SHA256SUMS.txt
           sha512sum -c artifacts/SHA512SUMS.txt
 
+      - name: Exercise archive migration in Chromium
+        run: |
+          npx playwright-core install --with-deps chromium --only-shell
+          node scripts/test-archive.mjs
+
       - name: Generate CycloneDX 1.6 and SPDX 2.3 SBOMs
         run: |
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom
@@ -95,6 +100,9 @@ jobs:
           cmp -s artifacts/sbom.cdx.pass1.json artifacts/sbom.cdx.json
           cmp -s artifacts/sbom.spdx.pass1.json artifacts/sbom.spdx.json
           rm -f artifacts/sbom.cdx.pass1.json artifacts/sbom.spdx.pass1.json
+
+      - name: Validate SBOMs against the official release schemas
+        run: npm run sbom:validate
 
       - name: Audit production dependency tree
         run: npm audit --omit=dev --audit-level=high
@@ -110,3 +118,4 @@ jobs:
             artifacts/SHA256SUMS.txt
             artifacts/SHA512SUMS.txt
             artifacts/build-manifest.json
+            artifacts/*.tgz

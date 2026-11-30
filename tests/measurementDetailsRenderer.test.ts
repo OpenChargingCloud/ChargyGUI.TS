@@ -173,6 +173,18 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         expect(publicKeySigContainer.getElementsByTagName("img")).toHaveLength(0);
         expect(publicKeySigContainer.textContent).toContain("<img src=x onerror=alert(1)>");
         expect(targets.signatureCheckValue.textContent).toBe("Valid signature");
+
+        renderMeasurementDetails({
+            intro: model.intro,
+            plainText: {kind: "fields", rows: [{label: "Second", value: "B", hexSlice: "ff"}]},
+            hashedPlainText: {value: "second hash"}
+        }, targets);
+        expect(targets.infoDiv.textContent).toBe("SecondB");
+        expect(targets.bufferValue.textContent).toBe("ff");
+        expect(targets.hashedBufferValue.textContent).toBe("second hash");
+        for (const slot of [targets.publicKeyValue, targets.signatureExpectedValue, targets.signatureCheckValue,
+                            publicKeySigContainer, publicKeyHeader, plainTextHeader])
+            expect(slot.textContent).toBe("");
     });
 
     test("SessionElementRegistry associates DOM elements outside ChargyCore session objects", () => {

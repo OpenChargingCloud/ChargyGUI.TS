@@ -11,11 +11,11 @@ Dieses Dokument ist der zentrale Audit-Leitfaden für die Bibliothek **`@open-ch
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.1.1` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.2.0` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Tests/Build) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Source Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.19.0` (Schicht 1 — eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.2.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.19.1` (Schicht 1 — eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.2.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### Normative Referenzen
@@ -128,7 +128,7 @@ Unter der Annahme, dass `ChargyGUI.TS` als sicherheitskritische Vertrauens- und 
 | **Anhang I Teil I (2)(j) — Minimierung der Angriffsfläche (XSS-, Injection- & SSRF-Schutz)** | 0 `.innerHTML` / `.outerHTML` / `.insertAdjacentHTML` / `document.write` / `eval` / `new Function` im gesamten Codebestand; URL-Schema-Allowlisting (`createSafeExternalLink`); EVSE-ID-Pfad-Traversal-Schutz (`stationEVSEId`); umfassender SSRF-Filter (inkl. IPv4-in-IPv6 `::ffff:`, `::/96`, NAT64 `64:ff9b::/96`); `strictTypeChecked` ESLint (`--max-warnings=0`) & TS 6 (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`) | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts), [`eslint.config.js`](../eslint.config.js) |
 | **Anhang I Teil II (1) — SBOM in gebräuchlichem, maschinenlesbarem Format** | Deterministische Erzeugung von **CycloneDX 1.6** (`sbom.cdx.json`) **und** **SPDX 2.3** (`sbom.spdx.json`) inkl. PURLs, Lizenzen, Abhängigkeitsgraph und SHA-512-Hashes | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), CI-Job `supply-chain-audit` |
 | **Anhang I Teil II (2)/(5) — Koordinierte Schwachstellenbehandlung** | Vertrauliche Meldung über GitHub Private Vulnerability Reporting sowie PGP-verschlüsselte E-Mail (`0xC6CBE6A4`); dokumentierte Support-Versionen und PTB-Zertifizierungshinweis | [`SECURITY.md`](../SECURITY.md) |
-| **Anhang I Teil II (8) / WELMEC 7.2 — Integritäts- & Reproduzierbarkeitsnachweis** | Deterministischer Zwei-Pass-Build mit Byte-für-Byte-SHA-512-Vergleich über alle **169 Ausgabedateien** (`dist/` inkl. `dist/core/*` + Paket- und Audit-Dokumentation) sowie `SHA256SUMS.txt` & `SHA512SUMS.txt` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
+| **Anhang I Teil II (8) / WELMEC 7.2 — Integritäts- & Reproduzierbarkeitsnachweis** | Deterministischer Zwei-Pass-Build mit Byte-für-Byte-SHA-512-Vergleich über das gepackte npm-Archiv und Einzelprüfsummen für alle enthaltenen Dateien sowie `SHA256SUMS.txt` & `SHA512SUMS.txt` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
 
 ---
 
@@ -210,10 +210,10 @@ Für eine lückenlose Nachvollziehbarkeit sowohl im PTB-Einfrierprozess (Softwar
 
 | Befehl | Skript | Zweck |
 |---|---|---|
-| `npm run verify` | `typecheck && lint && test && build` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Vitest-Suite (4 Suites / 23 Tests inkl. XSS-/SSRF-/Integritäts-Audit) und Build (`dist/` + `dist/core/*`) |
-| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht **jede einzelne Ausgabedatei Byte-für-Byte** (SHA-512, aktuell **169 Dateien**) und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt` sowie `artifacts/build-manifest.json` |
+| `npm run verify` | `typecheck && lint && test && build` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Vitest-Suite (inkl. XSS-/SSRF-/Integritäts-Audit) und Build (`dist/` + `dist/core/*`) |
+| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests beider Tarballs, erfasst die gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt` sowie `artifacts/build-manifest.json` |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
-| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) direkt aus `package.json` und `package-lock.json` (aktuell **41 Runtime-/Optional-Komponenten** inkl. vollständigem transitivem Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.19.0`, SHA-512-Integrity-Hashes sowie `SOURCE_DATE_EPOCH`-Unterstützung) |
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) direkt aus `package.json` und `package-lock.json` (aktuell **41 Runtime-/Optional-Komponenten** inkl. vollständigem transitivem Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.19.1`, SHA-512-Integrity-Hashes sowie `SOURCE_DATE_EPOCH`-Unterstützung) |
 
 ### 6.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
@@ -222,7 +222,7 @@ Neben der Multi-OS-/Multi-Node-Testmatrix (`ubuntu-latest` Node 22.18 & 26, `win
 1. `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
 2. `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über alle Build-Artefakte in `dist/` inkl. `dist/core/*` + veröffentlichte Paketdateien)
 3. Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c artifacts/SHA256SUMS.txt && sha512sum -c artifacts/SHA512SUMS.txt`
-4. Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom` und anschließender Byte-Vergleich (`cmp -s`) über eine zweite Generierung
+4. Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom` und anschließender Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Schema-Validierung mit `npm run sbom:validate`
 5. `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
 6. Upload aller Audit-Artefakte (`sbom.cdx.json`, `sbom.spdx.json`, `SHA256SUMS.txt`, `SHA512SUMS.txt`, `build-manifest.json`) als Workflow-Artifact `audit-supply-chain-artifacts`
 

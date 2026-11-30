@@ -10,6 +10,75 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.2.0] - 2026-11-30
+
+### Added
+
+- **Paginated, lazily verified session evidence archive:** `SessionEvidenceStore`
+  keeps a dedicated `summaries` object store with a `byTime` index
+  (`['savedAt', 'id']`) and exposes `listPage(before?, limit = 25)` returning a
+  `SessionEvidencePage` (`entries` plus an optional `next` cursor) as well as
+  `get(id)`, which re-validates the stored original on every access and rejects
+  records whose identity hash no longer matches the primary key. New exported
+  types: `SessionEvidenceSummary`, `SessionEvidenceCursor`,
+  `SessionEvidencePage`. `list()` remains available for callers that explicitly
+  want every verified original.
+- Trust management archive view renders one page of 25 entries at a time behind
+  a "next" button and verifies an original only when it is actually opened,
+  exported, or its policy snapshot is expanded. A damaged record now marks its
+  own card (`data-state="invalid"`) with the failure reason instead of making the
+  whole archive list fail.
+- `npm run sbom:validate` ([`scripts/validate-sboms.mjs`](scripts/validate-sboms.mjs))
+  validates the generated CycloneDX 1.6 and SPDX 2.3 documents against their
+  pinned upstream schemas, including fully offline validation from a local
+  schema directory.
+- [`scripts/test-archive.mjs`](scripts/test-archive.mjs) exercises the IndexedDB
+  v1 to v2 migration, cursor pagination, and per-record integrity checks in
+  headless Chromium (`playwright-core`), and runs as part of CI.
+- Two new localization keys that embedding applications must provide:
+  `nextItemLabel` and `documentSignaturesNotVerifiedLabel`.
+
+### Changed
+
+- **IndexedDB schema version 2 with in-place migration:** opening an existing
+  version 1 database creates the `summaries` store and backfills it from
+  `sessions` via cursor. The primary key of an already damaged version 1 record
+  stays available so it can still be inspected and deleted.
+- Historical session panel reports three verification states (valid, invalid,
+  warning) instead of two: an invalid meter signature is now distinguished from
+  one that was never verified, and identity conflicts, record conflicts, key
+  conflicts, unsupported verification methods, and expired evidence are surfaced
+  as separate rows. Empty reading or version sets count as unproven rather than
+  valid.
+- `HistoricalSessionPanel` renders into `root.ownerDocument` instead of the
+  global `document` and sets `data-state` / `data-action` through
+  `setAttribute`, so it also works in detached and secondary documents.
+- Reproducible-build verification compares the SHA-512 digest of the packed npm
+  tarball across two clean builds and records per-file checksums of the packed
+  contents, instead of walking `dist/` file by file.
+- CI additionally installs Chromium, runs the archive migration test, validates
+  both SBOMs against the official release schemas, and uploads
+  `artifacts/*.tgz` with the audit artifacts.
+- Raised the `@open-charging-cloud/chargy-core` requirement to `^0.19.1`
+  (concurrent import isolation, Alfen signed scale byte and 64-bit meter
+  readings, CTR merge fixes, NodeNext-compatible bundled declarations).
+
+### Fixed
+
+- The measurement details dialog is fully reset between renders: value, info and
+  error containers are cleared, default parent headers are restored instead of
+  staying permanently overwritten, the signer list is cleared, and inline buffer
+  styling is reset. Fields from a previously inspected measurement can no longer
+  remain visible.
+- Concurrent `renderMeasurementValueDetails` calls no longer interleave. Each
+  render claims the target dialog with a token, and a superseded render discards
+  its result — including a thrown error — instead of writing into the dialog.
+- Reproducible-build verification extracts the packed tarball from inside its
+  own directory, so a Windows drive letter in the path is no longer read as a
+  remote host by GNU tar (MSYS/Git Bash). Verified with both GNU tar and the
+  Windows bsdtar.
+
+
 ## [0.1.1] - 2026-11-29
 
 ### Fixed
@@ -82,6 +151,7 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/releases/tag/v0.1.0

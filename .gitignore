@@ -1,6 +1,11 @@
 node_modules/
 dist/
-artifacts/
 coverage/
-*.log
+artifacts/
+.npm-cache/
+*.tgz
+*.tsbuildinfo
+npm-debug.log*
+docs/*
+debug.log
 .DS_Store

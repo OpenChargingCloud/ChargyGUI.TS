@@ -27,7 +27,7 @@ function parseIntegrity(integrity) {
     if (!match) return [];
     const alg = match[1].toUpperCase().replace("SHA", "SHA-");
     const hex = Buffer.from(match[2], "base64").toString("hex");
-    return [{ alg, spdxAlg: alg, content: hex }];
+    return [{ alg, spdxAlg: match[1].toUpperCase(), content: hex }];
 }
 
 function deterministicUuid(seed) {

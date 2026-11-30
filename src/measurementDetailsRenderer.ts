@@ -72,14 +72,27 @@ function getDirectElementChild(parent: Element | null, index: number): Element |
 
 }
 
+const defaultHeaders = new WeakMap<Element, readonly ChildNode[]>();
+const pendingMeasurements = new WeakMap<HTMLElement, symbol>();
+
 function setParentHeader(valueElement: HTMLElement, header: string | undefined): void {
 
-    if (header === undefined)
-        return;
-
     const firstChild = getDirectElementChild(valueElement.parentElement, 0);
-    if (firstChild !== undefined)
+    if (firstChild === undefined || firstChild === valueElement)
+        return;
+    if (header !== undefined) {
+        if (!defaultHeaders.has(firstChild))
+            defaultHeaders.set(firstChild, Array.from(firstChild.childNodes));
         firstChild.textContent = header;
+    } else {
+        const original = defaultHeaders.get(firstChild);
+        if (original !== undefined) {
+            clearElement(firstChild);
+            for (const child of original)
+                firstChild.appendChild(child);
+            defaultHeaders.delete(firstChild);
+        }
+    }
 
 }
 
@@ -416,6 +429,20 @@ function renderVerificationBadge(container: HTMLDivElement,
 
 }
 
+function resetMeasurementDetails(targets: IMeasurementDetailsTargets): void {
+    pendingMeasurements.delete(targets.signatureCheckValue);
+    for (const element of [targets.errorDiv, targets.introDiv, targets.infoDiv, targets.bufferValue,
+                           targets.hashedBufferValue, targets.publicKeyValue, targets.signatureExpectedValue,
+                           targets.signatureCheckValue])
+        clearElement(element);
+    for (const value of [targets.bufferValue, targets.hashedBufferValue, targets.publicKeyValue, targets.signatureExpectedValue])
+        setParentHeader(value, undefined);
+    const signers = getDirectElementChild(targets.publicKeyValue.parentElement, 3);
+    if (signers !== undefined)
+        clearElement(signers);
+    setElementStyle(targets.bufferValue, { fontFamily: "", whiteSpace: "", maxHeight: "", overflowY: "" });
+}
+
 /**
  * Renders a DOM-free IMeasurementDetailModel produced by ChargyCore into the
  * caller-provided measurement details dialog elements using safe DOM APIs only.
@@ -424,6 +451,7 @@ export function renderMeasurementDetails(model:    IMeasurementDetailModel,
                                          targets:  IMeasurementDetailsTargets,
                                          options?: IMeasurementDetailsRenderOptions): void {
 
+    resetMeasurementDetails(targets);
     renderIntro(targets.introDiv, model.intro);
 
     setParentHeader(targets.bufferValue, model.plainText.header);
@@ -431,12 +459,6 @@ export function renderMeasurementDetails(model:    IMeasurementDetailModel,
     switch (model.plainText.kind)
     {
         case "fields":
-            setElementStyle(targets.bufferValue, {
-                fontFamily: "",
-                whiteSpace: "",
-                maxHeight:  "",
-                overflowY:  ""
-            });
             for (const row of model.plainText.rows)
                 renderFieldRow(row, targets.infoDiv, targets.bufferValue);
             break;
@@ -482,14 +504,25 @@ export async function renderMeasurementValueDetails(measurementValue: IMeasureme
                                                     targets:          IMeasurementDetailsTargets,
                                                     options?:         IMeasurementDetailsRenderOptions): Promise<Error | undefined> {
 
+    resetMeasurementDetails(targets);
     if (measurementValue.method == null)
         return new Error("Missing measurement verification method!");
 
-    const modelOrError = await measurementValue.method.BuildMeasurementDetails(measurementValue);
-    if (modelOrError instanceof Error)
-        return modelOrError;
-
-    renderMeasurementDetails(modelOrError, targets, options);
+    const request = Symbol();
+    pendingMeasurements.set(targets.signatureCheckValue, request);
+    let model: IMeasurementDetailModel | Error;
+    try {
+        model = await measurementValue.method.BuildMeasurementDetails(measurementValue);
+    } catch (error) {
+        if (pendingMeasurements.get(targets.signatureCheckValue) === request)
+            throw error;
+        return undefined;
+    }
+    if (pendingMeasurements.get(targets.signatureCheckValue) !== request)
+        return undefined;
+    if (model instanceof Error)
+        return model;
+    renderMeasurementDetails(model, targets, options);
     return undefined;
 
 }

@@ -15,6 +15,7 @@ import { POITrustService } from './poiTrustContext.js';
 import { StationProofPanel } from './stationProofPanel.js';
 import type { ITransportAllowances } from './liveLinkTrust.js';
 import { SessionEvidenceStore } from './sessionEvidenceStore.js';
+import type { SessionEvidenceCursor, SessionEvidenceSummary, StoredSessionEvidence } from './sessionEvidenceStore.js';
 import {renderTrustTransitionManager} from './trustTransitionView.js';
 import {renderPOIWitnessManagement} from './poiWitnessManagement.js';
 
@@ -23,6 +24,7 @@ type TrustManagementPage = "menu" | "anchors" | "keys" | "networks" | "networkDe
 export class TrustManagement {
     private page: TrustManagementPage = "menu";
     private generation = 0;
+    private readonly archives = new SessionEvidenceStore();
     private selectedNetworkId: string | null = null;
     private stationPanel: StationProofPanel | null = null;
     private stationPolicyId: string | null = null;
@@ -209,6 +211,84 @@ export class TrustManagement {
         }, "trustManagementDelete");
     }
 
+    private async renderArchivePage(list: HTMLElement, generation: number, cursor?: SessionEvidenceCursor): Promise<void> {
+        const page = await this.archives.listPage(cursor);
+        if (generation !== this.generation) return;
+        if (!cursor && page.entries.length === 0)
+            this.text(list, this.localize('poiHistoryArchiveEmpty'));
+        for (const entry of page.entries)
+            this.renderArchiveCard(list, entry, generation);
+        if (page.next) {
+            const next = this.button(list, 'nextItemLabel', () => {
+                next.disabled = true;
+                void this.renderArchivePage(list, generation, page.next).then(() => { next.remove(); }).catch(() => {
+                    next.disabled = false;
+                    this.text(list, this.localize('trustStorageError')).setAttribute('role', 'alert');
+                });
+            });
+            next.dataset['action'] = 'next-archives';
+        }
+    }
+
+    private renderArchiveCard(list: HTMLElement, entry: SessionEvidenceSummary, generation: number): void {
+        const card = list.appendChild(document.createElement('article'));
+        card.className = 'trustManagementCard';
+        card.dataset['archiveId'] = entry.id;
+        this.text(card, entry.evseId || entry.id, 'trustManagementIdentifier');
+        if (entry.savedAt) this.text(card, new Date(entry.savedAt).toLocaleString(this.language()));
+        this.text(card, this.localize('poiHistoryArchiveRecheck'));
+        const error = this.text(card, '', 'trustManagementError');
+        error.setAttribute('role', 'alert');
+        const withOriginal = async (use: (record: StoredSessionEvidence) => void | Promise<void>): Promise<void> => {
+            try {
+                const record = await this.archives.get(entry.id);
+                if (generation !== this.generation) return;
+                error.textContent = '';
+                delete card.dataset['state'];
+                await use(record);
+            } catch (reason) {
+                if (generation !== this.generation) return;
+                card.dataset['state'] = 'invalid';
+                error.textContent = this.localize('poiHistoryFailed') + (reason instanceof Error ? ' ' + reason.message : '');
+            }
+        };
+        const open = this.openArchive;
+        if (open) {
+            const button = this.button(card, 'poiHistoryOpen', () => {
+                button.disabled = true;
+                void withOriginal(record => open(record.document)).finally(() => { button.disabled = false; });
+            });
+            button.dataset['action'] = 'open-archive';
+        }
+        const exportButton = this.button(card, 'poiHistoryExport', () => {
+            exportButton.disabled = true;
+            void withOriginal(record => {
+                const url = URL.createObjectURL(new Blob([record.document], {type: 'application/json'}));
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'chargy-evidence-' + record.id.slice(0,12) + '.chargy';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
+            }).finally(() => { exportButton.disabled = false; });
+        });
+        exportButton.dataset['action'] = 'export-archive';
+        const details = card.appendChild(document.createElement('details'));
+        details.appendChild(document.createElement('summary')).textContent = this.localize('poiHistoryPolicySnapshot');
+        const snapshot = details.appendChild(document.createElement('pre'));
+        details.ontoggle = (): void => {
+            snapshot.textContent = '';
+            if (details.open) void withOriginal(record => {
+                if (details.open) snapshot.textContent = record.policySnapshot;
+            });
+        };
+        const remove = this.button(card, 'poiHistoryDelete', () => {
+            void this.mutate(remove, () => this.archives.delete(entry.id), generation);
+        }, 'trustManagementDelete');
+        remove.dataset['action'] = 'delete-archive';
+    }
+
     private async render(): Promise<void> {
         this.disposeStationPanel();
         const generation = ++this.generation;
@@ -266,31 +346,7 @@ export class TrustManagement {
                 }
             }
             else if (this.page === 'archives') {
-                const store = new SessionEvidenceStore(); const records = await store.list();
-                if (this.generation !== generation) return;
-                if (records.length === 0) this.text(list,this.localize('poiHistoryArchiveEmpty'));
-                for (const record of records) {
-                    const card = list.appendChild(document.createElement('article')); card.className = 'trustManagementCard'; card.dataset['archiveId'] = record.id;
-                    this.text(card,record.evseId,'trustManagementIdentifier');
-                    this.text(card,new Date(record.savedAt).toLocaleString(this.language()));
-                    this.text(card,this.localize('poiHistoryArchiveRecheck'));
-                    if (this.openArchive !== undefined) {
-                        const button = this.button(card,'poiHistoryOpen',() => {
-                            button.disabled = true;
-                            void this.openArchive?.(record.document).catch(() => { button.disabled = false; this.text(card,this.localize('poiHistoryFailed')); });
-                        }); button.dataset['action'] = 'open-archive';
-                    }
-                    const exportButton = this.button(card,'poiHistoryExport',() => {
-                        const blob = new Blob([record.document],{type:'application/json'}); const url = URL.createObjectURL(blob);
-                        const link = document.createElement('a'); link.href = url; link.download = 'chargy-evidence-' + record.id.slice(0,12) + '.chargy';
-                        document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => { URL.revokeObjectURL(url); },1000);
-                    }); exportButton.dataset['action'] = 'export-archive';
-                    const details = card.appendChild(document.createElement('details'));
-                    details.appendChild(document.createElement('summary')).textContent = this.localize('poiHistoryPolicySnapshot');
-                    details.appendChild(document.createElement('pre')).textContent = record.policySnapshot;
-                    const remove = this.button(card,'poiHistoryDelete',() => { void this.mutate(remove,async () => store.delete(record.id),generation); },'trustManagementDelete');
-                    remove.dataset['action'] = 'delete-archive';
-                }
+                await this.renderArchivePage(list, generation);
             }
             else if (this.page === 'stationProof' && this.stationPolicyId !== null) {
                 const panel = new StationProofPanel(list, this.store, new POITrustService(this.store, this.bundledKeys),

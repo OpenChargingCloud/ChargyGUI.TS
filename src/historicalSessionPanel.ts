@@ -3,6 +3,7 @@ import type {VersionComparison} from '@open-charging-cloud/wwcp-poi';
 import type { HistoricalMeterVerification } from '@open-charging-cloud/wwcp-poi';
 import type { IHistoricalOCMFResult, IMeasurementValue } from '@open-charging-cloud/chargy-core';
 import { renderSecurityFingerprint } from './securityFingerprintView.js';
+import { clearElement } from './domHelpers.js';
 
 export interface HistoricalSessionCheck {
     readonly consistency?:VersionComparison;
@@ -21,29 +22,46 @@ export class HistoricalSessionPanel {
         private readonly localize: (key: string) => string, private readonly language: string) { root.className = 'historicalSession'; }
     public dispose(): void { this.controller?.abort(); this.controller = null; }
     public async check(policyId: string): Promise<void> {
-        this.dispose(); this.root.replaceChildren();
+        const document = this.root.ownerDocument;
+        this.dispose(); clearElement(this.root);
         this.root.appendChild(document.createElement('h4')).textContent = this.localize('poiHistoryTitle');
         if (policyId === '') { this.root.appendChild(document.createElement('p')).textContent = this.localize('poiChoosePolicy'); return; }
         const controller = new AbortController(); this.controller = controller;
-        const body = this.root.appendChild(document.createElement('div')); body.className = 'historicalSessionResult'; body.dataset['state'] = 'pending';
+        const body = this.root.appendChild(document.createElement('div')); body.className = 'historicalSessionResult'; body.setAttribute('data-state','pending');
         body.setAttribute('role','status'); body.textContent = this.localize('poiHistoryChecking');
         try {
             const checked = await this.actions.check(policyId,controller.signal); controller.signal.throwIfAborted();
-            body.replaceChildren();
-            const row = (key: string, valid: boolean): void => {
-                const p = body.appendChild(document.createElement('p')); p.dataset['state'] = valid ? 'valid' : 'warning';
-                p.textContent = (valid ? '✅ ' : '⏳ ') + this.localize(key);
+            clearElement(body);
+            const icons = { valid: '✅ ', invalid: '❌ ', warning: '⏳ ' };
+            const row = (key: string, state: keyof typeof icons): void => {
+                const p = body.appendChild(document.createElement('p'));
+                p.setAttribute('data-state',state);
+                p.textContent = icons[state] + this.localize(key);
             };
             if(checked.consistency!==undefined)body.appendChild(renderPOIConsistency(checked.consistency,this.localize));
-            const association = checked.readings.checks.every(check => check.historicalAssociation === 'rno-attested-at-reading-times');
-            row(checked.readings.signaturesValid ? 'poiHistorySignaturesValid' : 'poiMeterSignatureFailed',checked.readings.signaturesValid);
-            row(association ? 'poiHistoryAssociationValid' : 'poiHistoryAssociationUnproven',association);
-            if (checked.readings.checks.some(check => check.status === 'key-conflict')) row('poiMeterKeyConflict',false);
-            const inclusion = checked.evidence.versions.every(version => version.publication !== 'missing');
-            body.dataset['state'] = checked.consistency?.accepted===false?'invalid':checked.readings.status === 'verified' && inclusion ? 'valid' : 'warning';
-            row(inclusion ? 'poiHistoryInclusionValid' : 'poiHistoryInclusionMissing',inclusion);
-            const witnessed = checked.evidence.versions.every(version => version.publication === 'witnessed-checkpoint');
-            row(witnessed ? 'poiHistoryWitnessed' : 'poiHistoryWitnessMissing',witnessed);
+            const {checks} = checked.readings;
+            const {versions} = checked.evidence;
+            const statuses = new Set(checks.map(check => check.status));
+            const invalidSignature = checks.some(check => check.status === 'invalid-signature' ||
+                (check.status === 'key-conflict' && !check.signaturesValid));
+            const signaturesValid = checks.length > 0 && checked.readings.signaturesValid;
+            if (invalidSignature) row('poiMeterSignatureFailed','invalid');
+            else if (signaturesValid) row('poiHistorySignaturesValid','valid');
+            else row('documentSignaturesNotVerifiedLabel','warning');
+            const association = checks.length > 0 && checks.every(check => check.historicalAssociation === 'rno-attested-at-reading-times');
+            row(association ? 'poiHistoryAssociationValid' : 'poiHistoryAssociationUnproven',association ? 'valid' : 'warning');
+            if (statuses.has('identity-conflict')) row('poiMeterIdentityConflict','invalid');
+            if (statuses.has('record-conflict')) row('poiMeterRecordConflict','invalid');
+            if (statuses.has('key-conflict')) row('poiMeterKeyConflict','warning');
+            if (statuses.has('unsupported')) row('poiMeterUnsupported','warning');
+            if (statuses.has('evidence-expired')) row('poiMeterEvidenceExpired','warning');
+            const inclusion = versions.length > 0 && versions.every(version => version.publication !== 'missing');
+            const invalid = invalidSignature || statuses.has('identity-conflict') || statuses.has('record-conflict') || checked.consistency?.accepted === false;
+            const verified = checked.readings.status === 'verified' && signaturesValid && association && inclusion;
+            body.setAttribute('data-state', invalid ? 'invalid' : verified ? 'valid' : 'warning');
+            row(inclusion ? 'poiHistoryInclusionValid' : 'poiHistoryInclusionMissing',inclusion ? 'valid' : 'warning');
+            const witnessed = versions.length > 0 && versions.every(version => version.publication === 'witnessed-checkpoint');
+            row(witnessed ? 'poiHistoryWitnessed' : 'poiHistoryWitnessMissing',witnessed ? 'valid' : 'warning');
             body.appendChild(document.createElement('p')).textContent = this.localize('poiHistoryTimeLimit');
             const details = body.appendChild(document.createElement('details'));
             details.appendChild(document.createElement('summary')).textContent = this.localize('poiHistoryDetails');
@@ -62,7 +80,7 @@ export class HistoricalSessionPanel {
                     button.onclick = (): void => { this.actions.showReading(value); };
                 }
             }
-            const save = body.appendChild(document.createElement('button')); save.type = 'button'; save.dataset['action'] = 'save-evidence';
+            const save = body.appendChild(document.createElement('button')); save.type = 'button'; save.setAttribute('data-action','save-evidence');
             save.textContent = this.localize('poiHistorySave');
             let saveError: HTMLElement | null = null;
             save.onclick = (): void => {
@@ -80,7 +98,7 @@ export class HistoricalSessionPanel {
         }
         catch (error) {
             if (controller.signal.aborted) return;
-            body.replaceChildren(); body.dataset['state'] = 'invalid';
+            clearElement(body); body.setAttribute('data-state','invalid');
             body.appendChild(document.createElement('p')).textContent = this.localize('poiHistoryFailed');
             const details = body.appendChild(document.createElement('details'));
             details.appendChild(document.createElement('summary')).textContent = this.localize('poiDiagnostics');

@@ -11,6 +11,22 @@ export interface StoredSessionEvidence {
     readonly policySnapshot: string;
     readonly savedAt: string;
 }
+export type SessionEvidenceSummary = Pick<StoredSessionEvidence, 'id' | 'evseId' | 'savedAt'>;
+export type SessionEvidenceCursor = Pick<SessionEvidenceSummary, 'savedAt' | 'id'>;
+export interface SessionEvidencePage {
+    readonly entries: readonly SessionEvidenceSummary[];
+    readonly next?: SessionEvidenceCursor;
+}
+
+// A v1 record may already be damaged. Keep its primary key available for inspection and deletion.
+function summary(id: string, value: unknown): SessionEvidenceSummary {
+    const record = value as Partial<StoredSessionEvidence> | null;
+    return {
+        id,
+        evseId: typeof record?.evseId === 'string' ? record.evseId : '',
+        savedAt: typeof record?.savedAt === 'string' && Number.isFinite(Date.parse(record.savedAt)) ? record.savedAt : ''
+    };
+}
 export function sessionEvidenceId(record: Omit<StoredSessionEvidence, 'id' | 'savedAt'>): string {
     return toHex(hash('sha256', new TextEncoder().encode(JSON.stringify({ anchorPolicyId: record.anchorPolicyId,
         evseId: record.evseId, sessionId: record.sessionId, document: record.document, policySnapshot: record.policySnapshot }))));
@@ -33,8 +49,25 @@ export class SessionEvidenceStore {
     private async open(): Promise<IDBDatabase> {
         this.connection ??= new Promise<IDBDatabase>((resolve,reject) => {
             let blocked = false;
-            const request = indexedDB.open(sessionEvidenceDatabaseName,1);
-            request.onupgradeneeded = (): void => { request.result.createObjectStore('sessions',{ keyPath:'id' }); };
+            const request = indexedDB.open(sessionEvidenceDatabaseName,2);
+            request.onupgradeneeded = (event): void => {
+                const db = request.result;
+                const metadata = db.createObjectStore('summaries', { keyPath: 'id' });
+                metadata.createIndex('byTime', ['savedAt', 'id']);
+                if (event.oldVersion === 0) {
+                    db.createObjectStore('sessions', { keyPath: 'id' });
+                    return;
+                }
+                if (!request.transaction) throw new Error('Missing archive upgrade transaction');
+                const cursor = request.transaction.objectStore('sessions').openCursor();
+                cursor.onsuccess = (): void => {
+                    const item = cursor.result;
+                    if (!item) return;
+                    if (typeof item.primaryKey === 'string')
+                        metadata.put(summary(item.primaryKey, item.value));
+                    item.continue();
+                };
+            };
             request.onerror = (): void => { reject(request.error ?? new Error('Evidence storage unavailable')); };
             request.onblocked = (): void => { blocked = true; reject(new Error('Evidence storage blocked')); };
             request.onsuccess = (): void => {
@@ -47,17 +80,17 @@ export class SessionEvidenceStore {
         }).catch((error: unknown) => { this.connection = null; throw error; });
         return this.connection;
     }
-    private async run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>, signal?: AbortSignal): Promise<T> {
+    private async run<T>(stores: string[], mode: IDBTransactionMode, action: (tx: IDBTransaction) => () => T, signal?: AbortSignal): Promise<T> {
         const db = await this.open(); signal?.throwIfAborted();
         return new Promise<T>((resolve,reject) => {
-            const tx = db.transaction('sessions',mode);
+            const tx = db.transaction(stores,mode);
             const abort = (): void => { try { tx.abort(); } catch { /* Already finished. */ } };
             signal?.addEventListener('abort',abort,{once:true});
-            let request: IDBRequest<T>;
-            try { request = action(tx.objectStore('sessions')); }
+            let result: () => T;
+            try { result = action(tx); }
             catch (error) { signal?.removeEventListener('abort',abort); tx.abort(); reject(error instanceof Error ? error : new Error('Evidence operation failed')); return; }
             const done = (): void => { signal?.removeEventListener('abort',abort); };
-            tx.oncomplete = (): void => { done(); resolve(request.result); };
+            tx.oncomplete = (): void => { done(); resolve(result()); };
             tx.onabort = (): void => { done(); reject(tx.error ?? new Error('Evidence operation aborted')); };
             tx.onerror = (): void => { done(); reject(tx.error ?? new Error('Evidence operation failed')); };
         });
@@ -65,11 +98,59 @@ export class SessionEvidenceStore {
     public async save(input: Omit<StoredSessionEvidence,'id'|'savedAt'>, signal?: AbortSignal): Promise<string> {
         const id = sessionEvidenceId(input);
         const record = readStoredSessionEvidence({ ...input,id,savedAt:new Date().toISOString() });
-        await this.run('readwrite', store => store.put(record),signal); return id;
+        return this.run(['sessions','summaries'], 'readwrite', tx => {
+            tx.objectStore('sessions').put(record);
+            tx.objectStore('summaries').put(summary(id, record));
+            return () => id;
+        }, signal);
     }
+    /** Verifies the original on every access, including open, export and policy snapshot display. */
+    public async get(id: string): Promise<StoredSessionEvidence> {
+        const value = await this.run(['sessions'], 'readonly', tx => {
+            const request: IDBRequest<unknown> = tx.objectStore('sessions').get(id);
+            return () => request.result;
+        });
+        const record = readStoredSessionEvidence(value);
+        if (record.id !== id) throw new Error('Archived evidence identity changed');
+        return record;
+    }
+
+    public async listPage(before?: SessionEvidenceCursor, limit = 25): Promise<SessionEvidencePage> {
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+            throw new RangeError('Archive page size must be between 1 and 100');
+        return this.run(['summaries'], 'readonly', tx => {
+            const entries: SessionEvidenceSummary[] = [];
+            const range = before && IDBKeyRange.upperBound([before.savedAt, before.id], true);
+            const request = tx.objectStore('summaries').index('byTime').openCursor(range, 'prev');
+            let next: SessionEvidenceCursor | undefined;
+            request.onsuccess = (): void => {
+                const cursor = request.result;
+                if (!cursor) return;
+                const last = entries.at(-1);
+                if (last && entries.length === limit) {
+                    next = { savedAt: last.savedAt, id: last.id };
+                    return;
+                }
+                entries.push(cursor.value as SessionEvidenceSummary);
+                cursor.continue();
+            };
+            return () => next ? {entries, next} : {entries};
+        });
+    }
+
+    /** Compatibility API for callers explicitly requesting every verified original. */
     public async list(): Promise<readonly StoredSessionEvidence[]> {
-        const values = await this.run<unknown[]>('readonly',store => store.getAll());
+        const values = await this.run(['sessions'], 'readonly', tx => {
+            const request: IDBRequest<unknown[]> = tx.objectStore('sessions').getAll();
+            return () => request.result;
+        });
         return values.map(readStoredSessionEvidence).sort((a,b) => b.savedAt.localeCompare(a.savedAt));
     }
-    public async delete(id: string): Promise<void> { await this.run('readwrite',store => store.delete(id)); }
+    public async delete(id: string): Promise<void> {
+        await this.run(['sessions','summaries'], 'readwrite', tx => {
+            tx.objectStore('sessions').delete(id);
+            tx.objectStore('summaries').delete(id);
+            return () => undefined;
+        });
+    }
 }

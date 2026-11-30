@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,116 +10,68 @@ const artifactsDir  = path.join(rootDir, "artifacts");
 const checksumsOnly = process.argv.includes("--checksums-only");
 const pkg           = JSON.parse(readFileSync(path.join(rootDir, "package.json"), "utf8"));
 
-function runBuild() {
-    const npmExecPath = process.env.npm_execpath;
-    if (typeof npmExecPath === "string" && npmExecPath.length > 0) {
-        execFileSync(process.execPath, [npmExecPath, "run", "build"], {
-            cwd:   rootDir,
-            stdio: "inherit"
-        });
-        return;
-    }
-
-    if (process.platform === "win32") {
-        execFileSync("cmd.exe", ["/d", "/s", "/c", "npm run build"], {
-            cwd:   rootDir,
-            stdio: "inherit"
-        });
-        return;
-    }
-
-    execFileSync("npm", ["run", "build"], {
-        cwd:   rootDir,
-        stdio: "inherit"
-    });
+function npm(args, capture = false) {
+    const options = { cwd: rootDir, stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", encoding: "utf8" };
+    if (process.env.npm_execpath)
+        return execFileSync(process.execPath, [process.env.npm_execpath, ...args], options);
+    if (process.platform === "win32")
+        return execFileSync("cmd.exe", ["/d", "/c", "npm", ...args], options);
+    return execFileSync("npm", args, options);
 }
 
-function collectFiles(dir, out = []) {
-    if (!existsSync(dir)) return out;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-            collectFiles(full, out);
-        } else {
-            out.push(full);
-        }
-    }
-    return out;
+function digests(file) {
+    const bytes = readFileSync(file);
+    return {
+        bytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sha512: createHash("sha512").update(bytes).digest("hex")
+    };
 }
 
-function hashDistAndPublishedFiles() {
-    const distFiles = collectFiles(path.join(rootDir, "dist"));
-    const staticFiles = [
-        "package.json",
-        "README.md",
-        "CHANGELOG.md",
-        "LICENSE",
-        "SECURITY.md",
-        "documentation/AUDIT.md"
-    ].map(name => path.join(rootDir, name)).filter(existsSync);
-
-    const allFiles = [...distFiles, ...staticFiles]
-        .map(full => ({
-            full,
-            rel: path.relative(rootDir, full).replace(/\\/g, "/")
-        }))
-        .sort((a, b) => a.rel.localeCompare(b.rel));
-
-    const results = new Map();
-    for (const file of allFiles) {
-        const bytes  = readFileSync(file.full);
-        const sha256 = createHash("sha256").update(bytes).digest("hex");
-        const sha512 = createHash("sha512").update(bytes).digest("hex");
-        results.set(file.rel, { bytes: bytes.byteLength, sha256, sha512 });
-    }
-    return results;
-}
-
-let finalHashes;
-
-if (checksumsOnly) {
-    if (!existsSync(path.join(rootDir, "dist", "index.js"))) {
-        runBuild();
-    }
-    finalHashes = hashDistAndPublishedFiles();
-} else {
-    console.log("Reproducible build verification — Pass 1/2...");
-    runBuild();
-    const pass1 = hashDistAndPublishedFiles();
-
-    console.log("Reproducible build verification — Pass 2/2...");
-    runBuild();
-    const pass2 = hashDistAndPublishedFiles();
-
-    const mismatches = [];
-    const allKeys = new Set([...pass1.keys(), ...pass2.keys()]);
-    for (const rel of [...allKeys].sort()) {
-        const a = pass1.get(rel);
-        const b = pass2.get(rel);
-        if (!a || !b || a.sha512 !== b.sha512) {
-            mismatches.push({
-                file:  rel,
-                pass1: a?.sha512 ?? "<missing>",
-                pass2: b?.sha512 ?? "<missing>"
-            });
-        }
-    }
-
-    if (mismatches.length > 0) {
-        console.error(`Reproducible build FAILED: ${mismatches.length} file(s) differed between Pass 1 and Pass 2:`);
-        for (const item of mismatches) {
-            console.error(`  - ${item.file}`);
-            console.error(`      pass 1: ${item.pass1}`);
-            console.error(`      pass 2: ${item.pass2}`);
-        }
-        process.exit(1);
-    }
-
-    finalHashes = pass2;
-    console.log(`Reproducible build PASSED: all ${finalHashes.size} files matched byte-for-byte across both clean builds.`);
+// Both passes pack into private directories. Keep the verified final archive for release.
+function pack(directory) {
+    mkdirSync(directory);
+    npm(["pack", "--ignore-scripts", "--json", "--pack-destination", directory], true);
+    const [filename] = readdirSync(directory);
+    const archive = path.join(directory, filename);
+    // Extract from inside the directory: a Windows drive letter in the path would make GNU tar treat it as a remote host.
+    execFileSync("tar", ["-xzf", filename], { cwd: directory });
+    const files = new Map();
+    const root = path.join(directory, "package");
+    const members = readdirSync(root, { recursive: true, withFileTypes: true })
+        .filter(member => member.isFile())
+        .map(member => path.relative(root, path.join(member.parentPath, member.name)).split(path.sep).join("/"))
+        .sort();
+    for (const member of members)
+        files.set(member, digests(path.join(root, member)));
+    return { filename, archive, digest: digests(archive), files };
 }
 
 mkdirSync(artifactsDir, { recursive: true });
+const temporary = mkdtempSync(path.join(tmpdir(), "chargy-pack-"));
+let release;
+try {
+    if (!checksumsOnly || !existsSync(path.join(rootDir, "dist", "index.js")))
+        npm(["run", "build"]);
+    release = pack(path.join(temporary, "first"));
+    if (!checksumsOnly) {
+        npm(["run", "build"]);
+        const second = pack(path.join(temporary, "second"));
+        if (release.digest.sha512 !== second.digest.sha512) {
+            const paths = new Set([...release.files.keys(), ...second.files.keys()]);
+            const changed = [...paths].filter(name => release.files.get(name)?.sha512 !== second.files.get(name)?.sha512);
+            throw new Error("Packed builds differ: " + (changed.join(", ") || "archive metadata or compression"));
+        }
+        release = second;
+        console.log("Both packed builds are byte-for-byte identical.");
+    }
+    copyFileSync(release.archive, path.join(artifactsDir, release.filename));
+} finally {
+    rmSync(temporary, { recursive: true, force: true });
+}
+const finalHashes = release.files;
+const archivePath = "artifacts/" + release.filename;
+
 
 const sha256Lines = [];
 const sha512Lines = [];
@@ -131,6 +84,8 @@ for (const [rel, info] of finalHashes.entries()) {
 }
 
 const sha256Path   = path.join(artifactsDir, "SHA256SUMS.txt");
+sha256Lines.push(`${release.digest.sha256}  ${archivePath}`);
+sha512Lines.push(`${release.digest.sha512}  ${archivePath}`);
 const sha512Path   = path.join(artifactsDir, "SHA512SUMS.txt");
 const manifestPath = path.join(artifactsDir, "build-manifest.json");
 
@@ -141,6 +96,7 @@ writeFileSync(manifestPath, JSON.stringify({
     version:      pkg.version,
     nodeVersion:  process.version,
     reproducible: !checksumsOnly,
+    archive:      { path: archivePath, ...release.digest },
     fileCount:    finalHashes.size,
     files:        manifestFiles
 }, null, 2) + "\n", "utf8");

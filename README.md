@@ -31,6 +31,8 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 - `npm run verify:reproducible` – run two clean builds, assert byte-for-byte reproducibility, and write `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, and `artifacts/build-manifest.json`
 - `npm run checksums` – generate SHA-256/SHA-512 checksum manifests for the current build
 - `npm run sbom` – generate deterministic CycloneDX 1.6 (`artifacts/sbom.cdx.json`) and SPDX 2.3 (`artifacts/sbom.spdx.json`) SBOMs
+- `npm run sbom:validate` validates both generated documents against their pinned upstream schemas. For offline validation, pass a directory containing the four schemas listed in `scripts/validate-sboms.mjs` with `npm run sbom:validate -- <directory>`.
+- `npx playwright-core install chromium --only-shell` installs the browser for `node scripts/test-archive.mjs`, which exercises migration, pagination and integrity checks on IndexedDB.
 
 
 ## Audit & Compliance Documentation
