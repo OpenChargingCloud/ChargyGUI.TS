@@ -7,6 +7,9 @@ on:
     branches: [master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -29,9 +32,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -45,15 +48,19 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Test
-        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=artifacts/test-${{ matrix.leg }}.xml
-
       - name: Build
         run: npm run build
 
+      - name: Test
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=artifacts/test-${{ matrix.leg }}.xml
+
+      - name: Verify reproducible build on Windows
+        if: runner.os == 'Windows'
+        run: npm run verify:reproducible
+
       - name: Upload test results
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-results-${{ matrix.leg }}
           path: artifacts/*.xml
@@ -65,9 +72,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: '22.18'
           cache: npm
@@ -83,7 +90,7 @@ jobs:
           sha256sum -c artifacts/SHA256SUMS.txt
           sha512sum -c artifacts/SHA512SUMS.txt
 
-      - name: Exercise archive migration in Chromium
+      - name: Exercise archive migration in Chromium (against compiled dist/)
         run: |
           npx playwright-core install --with-deps chromium --only-shell
           node scripts/test-archive.mjs
@@ -101,7 +108,7 @@ jobs:
           cmp -s artifacts/sbom.spdx.pass1.json artifacts/sbom.spdx.json
           rm -f artifacts/sbom.cdx.pass1.json artifacts/sbom.spdx.pass1.json
 
-      - name: Validate SBOMs against the official release schemas
+      - name: Validate SBOMs against vendored SHA-256-pinned official schemas
         run: npm run sbom:validate
 
       - name: Audit production dependency tree
@@ -109,7 +116,7 @@ jobs:
 
       - name: Upload SBOMs and checksum manifests
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: audit-supply-chain-artifacts
           path: |

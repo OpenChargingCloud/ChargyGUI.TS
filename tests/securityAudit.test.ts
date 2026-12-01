@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
@@ -27,33 +28,58 @@ import {
 } from "../src/index.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const require  = createRequire(import.meta.url);
+
+const forbiddenSinkPatterns: readonly { readonly name: string; readonly regex: RegExp }[] = [
+    { name: "innerHTML",               regex: /\.innerHTML\b/ },
+    { name: "outerHTML",               regex: /\.outerHTML\b/ },
+    { name: "insertAdjacentHTML",      regex: /\.insertAdjacentHTML\b/ },
+    { name: "setHTMLUnsafe",           regex: /\.setHTMLUnsafe\b/ },
+    { name: "createContextualFragment", regex: /\.createContextualFragment\b/ },
+    { name: "DOMParser",               regex: /\bnew\s+DOMParser\b/ },
+    { name: "srcdoc",                  regex: /\.srcdoc\b/ },
+    { name: "document.write",          regex: /\bdocument\.write(?:ln)?\b/ },
+    { name: "eval",                    regex: /\beval\s*\(/ },
+    { name: "new Function",            regex: /\bnew\s+Function\s*\(/ },
+    { name: "string setTimeout",       regex: /\bset(?:Timeout|Interval)\s*\(\s*["'`]/ }
+];
+
+function scanDirectoryForForbiddenSinks(dir: string, extension: string): string[] {
+    const files = readdirSync(dir).filter(name => name.endsWith(extension)).sort();
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const file of files) {
+        const content = readFileSync(path.join(dir, file), "utf8");
+        for (const rule of forbiddenSinkPatterns) {
+            if (rule.regex.test(content))
+                violations.push(`${file}: ${rule.name}`);
+        }
+    }
+    return violations;
+}
 
 describe("ChargyGUI security & audit invariants (WELMEC 7.2 / EU CRA)", () => {
 
     test("no src module uses unsafe HTML injection or dynamic code execution sinks", () => {
-        const srcDir = path.join(repoRoot, "src");
-        const files  = readdirSync(srcDir).filter(name => name.endsWith(".ts")).sort();
-        expect(files.length).toBeGreaterThan(0);
+        expect(scanDirectoryForForbiddenSinks(path.join(repoRoot, "src"), ".ts")).toEqual([]);
+    });
 
-        const forbiddenPatterns: readonly { readonly name: string; readonly regex: RegExp }[] = [
-            { name: "innerHTML",          regex: /\.innerHTML\b/ },
-            { name: "outerHTML",          regex: /\.outerHTML\b/ },
-            { name: "insertAdjacentHTML", regex: /\.insertAdjacentHTML\b/ },
-            { name: "document.write",     regex: /\bdocument\.write\b/ },
-            { name: "eval",               regex: /\beval\s*\(/ },
-            { name: "new Function",       regex: /\bnew\s+Function\s*\(/ }
-        ];
+    test("compiled dist modules contain no unsafe HTML injection or dynamic code execution sinks and sync core assets faithfully", () => {
+        const distDir = path.join(repoRoot, "dist");
+        if (!existsSync(distDir))
+            return;
 
-        const violations: string[] = [];
-        for (const file of files) {
-            const content = readFileSync(path.join(srcDir, file), "utf8");
-            for (const rule of forbiddenPatterns) {
-                if (rule.regex.test(content))
-                    violations.push(`${file}: ${rule.name}`);
+        expect(scanDirectoryForForbiddenSinks(distDir, ".js")).toEqual([]);
+
+        const distCoreDir = path.join(distDir, "core");
+        if (existsSync(distCoreDir)) {
+            for (const asset of ["i18n.json", "validationRules.json", "package.json"]) {
+                const expected = readFileSync(require.resolve(`@open-charging-cloud/chargy-core/${asset}`));
+                const actual   = readFileSync(path.join(distCoreDir, asset));
+                expect(Buffer.compare(actual, expected)).toBe(0);
             }
         }
-
-        expect(violations).toEqual([]);
     });
 
     test("liveLinkTrust hashes origins with HMAC-SHA-256 + per-entry salt and fails closed on unknown algorithms", () => {
@@ -148,7 +174,7 @@ describe("ChargyGUI security & audit invariants (WELMEC 7.2 / EU CRA)", () => {
         expect(() => parseTrustedPublicKeysJSONL("not-json")).toThrow(/trusted-public-keys\.jsonl:1/);
     });
 
-    test("readStoredSessionEvidence verifies SHA-256 content identity and rejects tampered records", () => {
+    test("readStoredSessionEvidence verifies SHA-256 content identity, UTF-8 byte ceiling and rejects tampered records", () => {
         const payload = {
             anchorPolicyId: "policy-1",
             evseId:         "DE*POI*E1*1",
@@ -170,6 +196,15 @@ describe("ChargyGUI security & audit invariants (WELMEC 7.2 / EU CRA)", () => {
             document: '{"ok":false}',
             id,
             savedAt:  "2026-11-29T12:00:00.000Z"
+        })).toThrow(/does not match its identity/);
+
+        // Multibyte UTF-8 policySnapshot exceeding 2 MiB in bytes (even with < 2M UTF-16 code units) is rejected
+        const oversizedSnapshot = "€".repeat(700_000); // 700k code units, 2.1M UTF-8 bytes > 2 MiB
+        const oversizedPayload  = { ...payload, policySnapshot: oversizedSnapshot };
+        expect(() => readStoredSessionEvidence({
+            ...oversizedPayload,
+            id:      sessionEvidenceId(oversizedPayload),
+            savedAt: "2026-11-29T12:00:00.000Z"
         })).toThrow(/does not match its identity/);
     });
 

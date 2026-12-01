@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { rolldown } from "rolldown";
 
-const bundle = await rolldown({ input: "src/sessionEvidenceStore.ts", platform: "browser" });
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const entry   = path.join(rootDir, "dist", "sessionEvidenceStore.js");
+if (!existsSync(entry))
+    throw new Error("Compiled dist/sessionEvidenceStore.js not found — run `npm run build` first.");
+
+const bundle = await rolldown({ input: entry, platform: "browser" });
 const { output: [module] } = await bundle.generate({ format: "esm" });
 await bundle.close();
 const browser = await chromium.launch();
@@ -46,7 +54,7 @@ try {
     });
     assert.deepEqual(result, { original: "original", rejected: true, count: 3, distinct: 3, newest: true,
         metadataOnly: true, remaining: 2, listed: 2 });
-    console.log("IndexedDB migration, pagination, integrity and deletion passed.");
+    console.log("IndexedDB migration, pagination, integrity and deletion passed (against compiled dist/).");
 } finally {
     await browser.close();
 }

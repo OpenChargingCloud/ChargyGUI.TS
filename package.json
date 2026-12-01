@@ -1,6 +1,6 @@
 {
   "name": "@open-charging-cloud/chargy-gui",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -49,13 +49,13 @@
     "sbom:validate": "node scripts/validate-sboms.mjs",
     "checksums": "node scripts/verify-reproducible-build.mjs --checksums-only",
     "verify:reproducible": "node scripts/verify-reproducible-build.mjs",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
+    "verify": "npm run typecheck && npm run lint && npm run build && npm test",
     "prepare": "npm run build",
     "prepublishOnly": "npm run verify"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@open-charging-cloud/chargy-core": "^0.19.1",
+    "@open-charging-cloud/chargy-core": "^0.19.2",
     "@open-charging-cloud/wwcp-poi": "^0.2.0"
   },
   "devDependencies": {

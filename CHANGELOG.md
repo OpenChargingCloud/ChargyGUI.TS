@@ -10,6 +10,64 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.2.1] - 2026-12-01
+
+### Added
+
+- Vendored, SHA-256-pinned CycloneDX 1.6 and SPDX 2.3 JSON schemas under
+  `schemas/` (not shipped in the npm tarball) so `npm run sbom:validate` runs
+  100 % offline and verifies schema integrity on both local and `--remote` runs.
+- Expanded Schicht-A and security audit tests:
+  - `tests/measurementDetailsRenderer.test.ts`: full coverage of
+    `renderMeasurementValueDetails` (including superseded concurrent render &
+    rejection discarding), OCMF/preformatted/text/`derXY`/`derRS`/`plain`
+    formats, safe intro substitution, `onShowPKIDetails` signer forwarding, and
+    non-empty default header restoration.
+  - `tests/historicalSessionPanel.test.ts`: non-empty `bindings` rendering via
+    `ownerDocument`, `identity-conflict`/`record-conflict` signature states, and
+    fully verified state.
+  - `tests/securityAudit.test.ts`: expanded to 11 forbidden HTML/execution sinks
+    checked across both `src/*.ts` and compiled `dist/*.js`, byte-for-byte
+    verification of `dist/core/*` against `@open-charging-cloud/chargy-core`,
+    and multibyte UTF-8 `policySnapshot` ceiling checks.
+
+### Changed
+
+- Raise `@open-charging-cloud/chargy-core` dependency to `^0.19.2`.
+- Reorder `npm run verify` to `typecheck && lint && build && test` so compiled
+  `dist/` security and core-asset checks execute on every run.
+- `scripts/test-archive.mjs` now exercises IndexedDB migration, pagination, and
+  integrity directly against the compiled `dist/sessionEvidenceStore.js`
+  artifact instead of re-bundling `src/`.
+- Harden `.github/workflows/ci.yml` and `.github/workflows/nightly.yml` with
+  explicit `permissions: { contents: read }`, commit-SHA-pinned GitHub Actions,
+  and Windows reproducible-build verification.
+- Synchronize `SECURITY.md` (`0.2.x` supported) and `documentation/AUDIT.md`
+  with all v0.2.x tests, scripts, and supply-chain guarantees.
+- Patch transitive devDependency `cross-spawn` (`GHSA-ghv9-86vm-4v8m`, 0
+  vulnerabilities in `npm audit`).
+
+### Fixed
+
+- `src/measurementDetailsRenderer.ts`: use single-pass function-replacer
+  substitution in `renderIntro` (avoiding `$&` / double-substitution hazards),
+  forward signer metadata to `onShowPKIDetails(sig)`, and set `data-state` /
+  `aria-hidden="true"` cleanly on verification badges and icons.
+- `src/historicalSessionPanel.ts`: pass `this.root.ownerDocument` to
+  `renderSecurityFingerprint(...)` (fixing `ReferenceError: document is not
+  defined` in non-browser DOM environments when `bindings` is non-empty) and
+  classify `identity-conflict` / `record-conflict` with invalid signatures as
+  `invalid` on the signature row.
+- `src/sessionEvidenceStore.ts`: guard `onupgradeneeded` object-store/index
+  creation idempotently with `contains()`, abort migration on `cursor.onerror`,
+  normalize `listPage()` rows defensively via `summary(...)`, and measure the
+  2 MiB `policySnapshot` limit in UTF-8 bytes consistently with `document`.
+- `src/trustManagement.ts`: check `generation === this.generation` in archive
+  pagination error handling, use `this.root.ownerDocument` for archive cards and
+  export links, extend `URL.revokeObjectURL` delay to 60 s, and place raw
+  exception diagnostics inside `<details>`.
+
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
@@ -151,7 +209,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/releases/tag/v0.1.0

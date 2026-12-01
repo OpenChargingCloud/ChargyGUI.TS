@@ -43,7 +43,7 @@ export class HistoricalSessionPanel {
             const {versions} = checked.evidence;
             const statuses = new Set(checks.map(check => check.status));
             const invalidSignature = checks.some(check => check.status === 'invalid-signature' ||
-                (check.status === 'key-conflict' && !check.signaturesValid));
+                ((check.status === 'key-conflict' || check.status === 'identity-conflict' || check.status === 'record-conflict') && !check.signaturesValid));
             const signaturesValid = checks.length > 0 && checked.readings.signaturesValid;
             if (invalidSignature) row('poiMeterSignatureFailed','invalid');
             else if (signaturesValid) row('poiHistorySignaturesValid','valid');
@@ -69,7 +69,7 @@ export class HistoricalSessionPanel {
             for (const binding of checked.evidence.bindings) {
                 details.appendChild(document.createElement('p')).textContent = `${binding.evseId} · ${binding.meterSerialNumber} · ${binding.evidence.measurementTimes.map(time => new Date(time).toLocaleString(this.language)).join(', ')}`;
                 details.appendChild(document.createElement('p')).textContent = `${this.localize('poiCommit')}: ${binding.evidence.commitId}`;
-                details.appendChild(renderSecurityFingerprint(binding.key.id,this.localize));
+                details.appendChild(renderSecurityFingerprint(binding.key.id,this.localize,document));
             }
             details.appendChild(document.createElement('pre')).textContent = JSON.stringify(checked.evidence.versions,null,2);
             for (const check of checked.readings.checks) {

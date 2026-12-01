@@ -38,7 +38,7 @@ export function readStoredSessionEvidence(value: unknown): StoredSessionEvidence
         if (typeof raw[key] !== 'string') throw new Error('Invalid archived evidence field');
     const record = raw as unknown as StoredSessionEvidence;
     if (!Number.isFinite(Date.parse(record.savedAt)) || new TextEncoder().encode(record.document).length > 16 * 1024 * 1024 ||
-        record.policySnapshot.length > 2 * 1024 * 1024 || sessionEvidenceId(record) !== record.id)
+        new TextEncoder().encode(record.policySnapshot).length > 2 * 1024 * 1024 || sessionEvidenceId(record) !== record.id)
         throw new Error('Archived evidence content does not match its identity');
     return record;
 }
@@ -52,14 +52,20 @@ export class SessionEvidenceStore {
             const request = indexedDB.open(sessionEvidenceDatabaseName,2);
             request.onupgradeneeded = (event): void => {
                 const db = request.result;
-                const metadata = db.createObjectStore('summaries', { keyPath: 'id' });
-                metadata.createIndex('byTime', ['savedAt', 'id']);
-                if (event.oldVersion === 0) {
+                if (!db.objectStoreNames.contains('sessions'))
                     db.createObjectStore('sessions', { keyPath: 'id' });
+                const metadata = db.objectStoreNames.contains('summaries')
+                    ? request.transaction?.objectStore('summaries')
+                    : db.createObjectStore('summaries', { keyPath: 'id' });
+                if (metadata !== undefined && !metadata.indexNames.contains('byTime'))
+                    metadata.createIndex('byTime', ['savedAt', 'id']);
+                if (event.oldVersion === 0)
                     return;
-                }
-                if (!request.transaction) throw new Error('Missing archive upgrade transaction');
-                const cursor = request.transaction.objectStore('sessions').openCursor();
+                if (!request.transaction || metadata === undefined)
+                    throw new Error('Missing archive upgrade transaction');
+                const tx = request.transaction;
+                const cursor = tx.objectStore('sessions').openCursor();
+                cursor.onerror = (): void => { tx.abort(); };
                 cursor.onsuccess = (): void => {
                     const item = cursor.result;
                     if (!item) return;
@@ -131,7 +137,7 @@ export class SessionEvidenceStore {
                     next = { savedAt: last.savedAt, id: last.id };
                     return;
                 }
-                entries.push(cursor.value as SessionEvidenceSummary);
+                entries.push(summary(typeof cursor.primaryKey === 'string' ? cursor.primaryKey : '', cursor.value));
                 cursor.continue();
             };
             return () => next ? {entries, next} : {entries};

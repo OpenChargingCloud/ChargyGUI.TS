@@ -101,8 +101,9 @@ function renderIntro(introDiv: HTMLDivElement,
 
     const doc        = introDiv.ownerDocument;
     const substitute = (text: string): string =>
-        text.replace("{methodName}", intro.methodName)
-            .replace("{cryptoAlgorithm}", intro.cryptoAlgorithm);
+        text.replace(/\{methodName\}|\{cryptoAlgorithm\}/g, token =>
+            token === "{methodName}" ? intro.methodName : intro.cryptoAlgorithm
+        );
 
     clearElement(introDiv);
 
@@ -360,6 +361,7 @@ function renderPublicKey(publicKeyDiv: HTMLDivElement,
 
                 const icon     = doc.createElement("i");
                 icon.className = sig.valid ? "fas fa-check-circle" : "fas fa-times-circle";
+                icon.setAttribute("aria-hidden", "true");
                 sigDiv.appendChild(icon);
                 sigDiv.appendChild(doc.createTextNode(sig.signer));
 
@@ -367,7 +369,7 @@ function renderPublicKey(publicKeyDiv: HTMLDivElement,
                 {
                     const onShowPKIDetails = options.onShowPKIDetails;
                     sigDiv.onclick = (): void => {
-                        onShowPKIDetails({});
+                        onShowPKIDetails(sig);
                     };
                 }
 
@@ -416,9 +418,11 @@ function renderVerificationBadge(container: HTMLDivElement,
 
     const doc = container.ownerDocument;
     clearElement(container);
+    container.setAttribute("data-state", valid ? "valid" : "invalid");
 
     const icon     = doc.createElement("i");
     icon.className = valid ? "fas fa-check-circle" : "fas fa-times-circle";
+    icon.setAttribute("aria-hidden", "true");
 
     const description       = doc.createElement("div");
     description.id          = "description";
@@ -431,6 +435,7 @@ function renderVerificationBadge(container: HTMLDivElement,
 
 function resetMeasurementDetails(targets: IMeasurementDetailsTargets): void {
     pendingMeasurements.delete(targets.signatureCheckValue);
+    targets.signatureCheckValue.removeAttribute("data-state");
     for (const element of [targets.errorDiv, targets.introDiv, targets.infoDiv, targets.bufferValue,
                            targets.hashedBufferValue, targets.publicKeyValue, targets.signatureExpectedValue,
                            targets.signatureCheckValue])

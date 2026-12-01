@@ -221,7 +221,10 @@ export class TrustManagement {
         if (page.next) {
             const next = this.button(list, 'nextItemLabel', () => {
                 next.disabled = true;
-                void this.renderArchivePage(list, generation, page.next).then(() => { next.remove(); }).catch(() => {
+                void this.renderArchivePage(list, generation, page.next).then(() => {
+                    if (generation === this.generation) next.remove();
+                }).catch(() => {
+                    if (generation !== this.generation) return;
                     next.disabled = false;
                     this.text(list, this.localize('trustStorageError')).setAttribute('role', 'alert');
                 });
@@ -231,7 +234,8 @@ export class TrustManagement {
     }
 
     private renderArchiveCard(list: HTMLElement, entry: SessionEvidenceSummary, generation: number): void {
-        const card = list.appendChild(document.createElement('article'));
+        const doc = this.root.ownerDocument;
+        const card = list.appendChild(doc.createElement('article'));
         card.className = 'trustManagementCard';
         card.dataset['archiveId'] = entry.id;
         this.text(card, entry.evseId || entry.id, 'trustManagementIdentifier');
@@ -239,17 +243,28 @@ export class TrustManagement {
         this.text(card, this.localize('poiHistoryArchiveRecheck'));
         const error = this.text(card, '', 'trustManagementError');
         error.setAttribute('role', 'alert');
+        const errorDetails = card.appendChild(doc.createElement('details'));
+        errorDetails.hidden = true;
+        errorDetails.appendChild(doc.createElement('summary')).textContent = this.localize('poiDiagnostics');
+        const errorDiagnostic = errorDetails.appendChild(doc.createElement('pre'));
         const withOriginal = async (use: (record: StoredSessionEvidence) => void | Promise<void>): Promise<void> => {
             try {
                 const record = await this.archives.get(entry.id);
                 if (generation !== this.generation) return;
                 error.textContent = '';
+                errorDiagnostic.textContent = '';
+                errorDetails.hidden = true;
                 delete card.dataset['state'];
                 await use(record);
             } catch (reason) {
                 if (generation !== this.generation) return;
                 card.dataset['state'] = 'invalid';
-                error.textContent = this.localize('poiHistoryFailed') + (reason instanceof Error ? ' ' + reason.message : '');
+                error.textContent = this.localize('poiHistoryFailed');
+                const detail = reason instanceof Error ? reason.message : String(reason);
+                if (detail !== '') {
+                    errorDiagnostic.textContent = detail;
+                    errorDetails.hidden = false;
+                }
             }
         };
         const open = this.openArchive;
@@ -264,19 +279,19 @@ export class TrustManagement {
             exportButton.disabled = true;
             void withOriginal(record => {
                 const url = URL.createObjectURL(new Blob([record.document], {type: 'application/json'}));
-                const link = document.createElement('a');
+                const link = doc.createElement('a');
                 link.href = url;
                 link.download = 'chargy-evidence-' + record.id.slice(0,12) + '.chargy';
-                document.body.appendChild(link);
+                doc.body.appendChild(link);
                 link.click();
                 link.remove();
-                window.setTimeout(() => { URL.revokeObjectURL(url); }, 1000);
+                window.setTimeout(() => { URL.revokeObjectURL(url); }, 60_000);
             }).finally(() => { exportButton.disabled = false; });
         });
         exportButton.dataset['action'] = 'export-archive';
-        const details = card.appendChild(document.createElement('details'));
-        details.appendChild(document.createElement('summary')).textContent = this.localize('poiHistoryPolicySnapshot');
-        const snapshot = details.appendChild(document.createElement('pre'));
+        const details = card.appendChild(doc.createElement('details'));
+        details.appendChild(doc.createElement('summary')).textContent = this.localize('poiHistoryPolicySnapshot');
+        const snapshot = details.appendChild(doc.createElement('pre'));
         details.ontoggle = (): void => {
             snapshot.textContent = '';
             if (details.open) void withOriginal(record => {

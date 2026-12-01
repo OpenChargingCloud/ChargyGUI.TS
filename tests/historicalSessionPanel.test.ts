@@ -1,30 +1,167 @@
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { DOMImplementation } from '@oozcitak/dom';
 import { HistoricalSessionPanel, type HistoricalSessionCheck } from '../src/historicalSessionPanel.js';
 
-test.each(['invalid-signature', 'unsupported'] as const)('displays historical %s distinctly', async status => {
-    const doc = new DOMImplementation().createHTMLDocument('history') as unknown as Document;
-    const root = doc.createElement('section');
-    const result: HistoricalSessionCheck = {
-        evidence: { bindings: [], versions: [], checkedAt: 0, timeBasis: 'signed-measurement-timestamps',
-            independentTime: 'not-proven', latestVersion: 'not-proven' },
-        readings: { status: 'failed', signaturesValid: false, signatureCount: 0, measurementCount: 0,
-            timeBasis: 'signed-measurement-timestamps', checks: [{
-                status, signaturesValid: false, signatureCount: 0, measurementCount: 0, association: 'historical-attestation',
-                historicalAssociation: 'not-proven', readingPhase: 'partial', detail: status,
-                binding: { evseId: '', chargingStationId: '', meterId: '', meterSerialNumber: '',
-                    key: {id:'', idScheme:'', canonicalId:'', value:'', encodings:[], algorithm:''},
-                    evidence: {verifiedAt:0,validUntil:1,association:'historical-attestation',roamingNetworkId:'',
-                        roamingNetworkOperatorId:'',commitId:'',revision:1,treeRoot:'',keyStatementDigest:''} }
-            }] }
+const sampleFingerprint = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+function makeBinding(): HistoricalSessionCheck['evidence']['bindings'][number] {
+    return {
+        evseId: 'DE*POI*E1*1',
+        chargingStationId: 'CS-1',
+        meterId: 'M-1',
+        meterSerialNumber: 'SN-1',
+        key: { id: sampleFingerprint, idScheme: 'sha256-spki', canonicalId: sampleFingerprint, value: '04aa', encodings: [], algorithm: 'ECDSA-secp256r1', sourceFormat: 'spki-der' },
+        evidence: {
+            verifiedAt: 1700000000000,
+            validUntil: 1800000000000,
+            measurementTimes: [1700000000000],
+            association: 'historical-attestation',
+            historicalStatementDigest: 'hs-1',
+            attestationValidUntil: 1800000000000,
+            roamingNetworkId: 'RN-1',
+            roamingNetworkOperatorId: 'RNO-1',
+            commitId: 'commit-1',
+            revision: 1,
+            treeRoot: 'root-1',
+            keyStatementDigest: 'ks-1'
+        }
     };
-    await new HistoricalSessionPanel(root, {check: () => Promise.resolve(result), save: () => Promise.resolve(),
-        showReading: () => undefined}, key => key, 'en').check('policy');
-    const body = root.getElementsByTagName('div')[0];
-    const row = body?.getElementsByTagName('p')[0];
-    const state = status === 'invalid-signature' ? 'invalid' : 'warning';
-    expect(body?.getAttribute('data-state')).toBe(state);
-    expect(row?.getAttribute('data-state')).toBe(state);
-    expect(row?.textContent).toBe(status === 'invalid-signature' ? '❌ poiMeterSignatureFailed' : '⏳ documentSignaturesNotVerifiedLabel');
-    expect(body?.textContent).toContain('poiHistoryInclusionMissing');
+}
+
+describe('HistoricalSessionPanel verification states and DOM isolation', () => {
+
+    test.each(['invalid-signature', 'unsupported'] as const)('displays historical %s distinctly', async status => {
+        const doc = new DOMImplementation().createHTMLDocument('history') as unknown as Document;
+        const root = doc.createElement('section');
+        const result: HistoricalSessionCheck = {
+            evidence: {
+                bindings: [makeBinding()],
+                versions: [],
+                checkedAt: 1700000000000,
+                timeBasis: 'signed-measurement-timestamps',
+                independentTime: 'not-proven',
+                latestVersion: 'not-proven'
+            },
+            readings: {
+                status: 'failed',
+                signaturesValid: false,
+                signatureCount: 0,
+                measurementCount: 0,
+                timeBasis: 'signed-measurement-timestamps',
+                checks: [{
+                    status,
+                    signaturesValid: false,
+                    signatureCount: 0,
+                    measurementCount: 0,
+                    association: 'historical-attestation',
+                    historicalAssociation: 'not-proven',
+                    readingPhase: 'partial',
+                    detail: status,
+                    binding: makeBinding()
+                }]
+            }
+        };
+        await new HistoricalSessionPanel(root, {
+            check: () => Promise.resolve(result),
+            save: () => Promise.resolve(),
+            showReading: () => undefined
+        }, key => key, 'en').check('policy');
+        const body = root.getElementsByTagName('div')[0];
+        const row = body?.getElementsByTagName('p')[0];
+        const state = status === 'invalid-signature' ? 'invalid' : 'warning';
+        expect(body?.getAttribute('data-state')).toBe(state);
+        expect(row?.getAttribute('data-state')).toBe(state);
+        expect(row?.textContent).toBe(status === 'invalid-signature' ? '❌ poiMeterSignatureFailed' : '⏳ documentSignaturesNotVerifiedLabel');
+        expect(body?.textContent).toContain('poiHistoryInclusionMissing');
+        // Ensures renderSecurityFingerprint uses root.ownerDocument rather than global document
+        expect(root.getElementsByTagName('svg')).toHaveLength(1);
+    });
+
+    test.each(['identity-conflict', 'record-conflict'] as const)('marks %s with invalid signature as invalid signature row', async status => {
+        const doc = new DOMImplementation().createHTMLDocument('history') as unknown as Document;
+        const root = doc.createElement('section');
+        const result: HistoricalSessionCheck = {
+            evidence: {
+                bindings: [],
+                versions: [],
+                checkedAt: 1700000000000,
+                timeBasis: 'signed-measurement-timestamps',
+                independentTime: 'not-proven',
+                latestVersion: 'not-proven'
+            },
+            readings: {
+                status: 'failed',
+                signaturesValid: false,
+                signatureCount: 0,
+                measurementCount: 0,
+                timeBasis: 'signed-measurement-timestamps',
+                checks: [{
+                    status,
+                    signaturesValid: false,
+                    signatureCount: 0,
+                    measurementCount: 0,
+                    association: 'historical-attestation',
+                    historicalAssociation: 'not-proven',
+                    readingPhase: 'partial',
+                    detail: status,
+                    binding: makeBinding()
+                }]
+            }
+        };
+        await new HistoricalSessionPanel(root, {
+            check: () => Promise.resolve(result),
+            save: () => Promise.resolve(),
+            showReading: () => undefined
+        }, key => key, 'en').check('policy');
+        const body = root.getElementsByTagName('div')[0];
+        const firstRow = body?.getElementsByTagName('p')[0];
+        expect(body?.getAttribute('data-state')).toBe('invalid');
+        expect(firstRow?.getAttribute('data-state')).toBe('invalid');
+        expect(firstRow?.textContent).toBe('❌ poiMeterSignatureFailed');
+    });
+
+    test('renders valid state when signatures, association and checkpoint inclusion succeed', async () => {
+        const doc = new DOMImplementation().createHTMLDocument('history') as unknown as Document;
+        const root = doc.createElement('section');
+        const result: HistoricalSessionCheck = {
+            evidence: {
+                bindings: [makeBinding()],
+                versions: [{ commitId: 'commit-1', checkpointId: 'cp-1', publication: 'witnessed-checkpoint' }] as unknown as HistoricalSessionCheck['evidence']['versions'],
+                checkedAt: 1700000000000,
+                timeBasis: 'signed-measurement-timestamps',
+                independentTime: 'not-proven',
+                latestVersion: 'not-proven'
+            },
+            readings: {
+                status: 'verified',
+                signaturesValid: true,
+                signatureCount: 2,
+                measurementCount: 2,
+                timeBasis: 'signed-measurement-timestamps',
+                checks: [{
+                    status: 'verified',
+                    signaturesValid: true,
+                    signatureCount: 2,
+                    measurementCount: 2,
+                    association: 'historical-attestation',
+                    historicalAssociation: 'rno-attested-at-reading-times',
+                    readingPhase: 'complete',
+                    detail: 'verified',
+                    binding: makeBinding()
+                }]
+            }
+        };
+        await new HistoricalSessionPanel(root, {
+            check: () => Promise.resolve(result),
+            save: () => Promise.resolve(),
+            showReading: () => undefined
+        }, key => key, 'en').check('policy');
+        const body = root.getElementsByTagName('div')[0];
+        expect(body?.getAttribute('data-state')).toBe('valid');
+        expect(body?.textContent).toContain('✅ poiHistorySignaturesValid');
+        expect(body?.textContent).toContain('✅ poiHistoryAssociationValid');
+        expect(body?.textContent).toContain('✅ poiHistoryInclusionValid');
+        expect(body?.textContent).toContain('✅ poiHistoryWitnessed');
+    });
+
 });
