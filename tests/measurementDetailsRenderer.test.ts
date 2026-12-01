@@ -2,8 +2,11 @@ import { describe, expect, test } from "vitest";
 import { DOMImplementation } from "@oozcitak/dom";
 import type { IMeasurementDetailModel, IMeasurementValue } from "@open-charging-cloud/chargy-core";
 import {
+    appendRelevanceBadge,
+    clearElement,
     createDiv,
     createDiv2,
+    createTextPopup,
     escapeHTML,
     renderMeasurementDetails,
     renderMeasurementValueDetails,
@@ -23,8 +26,10 @@ function findByClass(root: Element, className: string): Element[] {
         if (el.classList.contains(className)) {
             matches.push(el);
         }
-        for (const child of Array.from(el.children)) {
-            walk(child);
+        for (let child = el.firstChild; child !== null; child = child.nextSibling) {
+            if (child.nodeType === 1) {
+                walk(child as Element);
+            }
         }
     };
     walk(root);
@@ -102,6 +107,26 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         expect(pair.getElementsByTagName("script")).toHaveLength(0);
         expect(pair.children[0]?.textContent).toBe("<b>label</b>");
         expect(pair.children[1]?.textContent).toBe("<script>x</script>");
+
+        // Node value in createDiv2, appendRelevanceBadge, createTextPopup, and fallback clearElement
+        const badgeChild = doc.createElement("span");
+        badgeChild.textContent = "nested";
+        const nodePair = createDiv2(parent, "nodeField", "NodeLabel", badgeChild);
+        expect(nodePair.children[1]?.firstChild).toBe(badgeChild);
+
+        appendRelevanceBadge(div, "legal");
+        expect(div.textContent).toContain("(legal)");
+
+        const popup = createTextPopup("<script>x</script>", doc);
+        expect(popup.textContent).toBe("<script>x</script>");
+        expect(popup.getElementsByTagName("script")).toHaveLength(0);
+
+        const fallbackHost = doc.createElement("div");
+        fallbackHost.appendChild(doc.createElement("span"));
+        fallbackHost.appendChild(doc.createTextNode("tail"));
+        Object.defineProperty(fallbackHost, "replaceChildren", { value: undefined, configurable: true });
+        clearElement(fallbackHost);
+        expect(fallbackHost.firstChild).toBeNull();
     });
 
     test("renderPrettyJSON builds syntax-highlighted DOM nodes without XSS injection", () => {
@@ -110,7 +135,7 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
 
         renderPrettyJSON(
             container,
-            { "<script>k</script>": "<img src=x onerror=alert(1)>", count: 42, ok: true, items: [null, "a"] },
+            { "<script>k</script>": "<img src=x onerror=alert(1)>", count: 42, ok: true, items: [null, "a"], nested: { inner: "v" } },
             (_path, key) => `<b>${key}</b>`
         );
 
@@ -121,6 +146,13 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
         expect(container.textContent).toContain("42");
         expect(container.textContent).toContain("null");
+        expect(container.textContent).toContain("true");
+
+        // Default keyLookup (omitted) and empty array/object
+        const defaultContainer = doc.createElement("div");
+        renderPrettyJSON(defaultContainer, { emptyArr: [], emptyObj: {} });
+        expect(defaultContainer.textContent).toContain("emptyArr");
+        expect(defaultContainer.textContent).toContain("emptyObj");
     });
 
     test("renderMeasurementDetails renders fields, visual buffer, leadingFour key, signatures, badge and resets cleanly", () => {
@@ -189,6 +221,19 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         expect(pkiClicks).toHaveLength(1);
         expect((pkiClicks[0] as { signer?: string }).signer).toBe("<img src=x onerror=alert(1)>");
 
+        // Hover link between visual buffer entries and decoded field rows
+        const firstEntry = findByClass(targets.bufferValue, "entry")[0] as HTMLElement | undefined;
+        const firstRow   = findByClass(targets.infoDiv, "row")[0] as HTMLElement | undefined;
+        firstEntry?.onmouseenter?.(null as unknown as MouseEvent);
+        expect(firstRow?.children[0]?.classList.contains("overEntry")).toBe(true);
+        expect(firstRow?.children[1]?.classList.contains("overEntry")).toBe(true);
+        firstEntry?.onmouseleave?.(null as unknown as MouseEvent);
+        expect(firstRow?.children[0]?.classList.contains("overEntry")).toBe(false);
+        firstRow?.onmouseenter?.(null as unknown as MouseEvent);
+        expect(firstEntry?.classList.contains("overEntry")).toBe(true);
+        firstRow?.onmouseleave?.(null as unknown as MouseEvent);
+        expect(firstEntry?.classList.contains("overEntry")).toBe(false);
+
         // Subsequent render clears previous slots and restores default headers
         renderMeasurementDetails({
             intro: model.intro,
@@ -242,34 +287,117 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         }, targets);
 
         expect(targets.introDiv.textContent).toBe("Verify OCMF-$&-{cryptoAlgorithm} with ECDSA-P256");
-        expect(findByClass(targets.bufferValue, "compactValue")).toHaveLength(1);
-        expect(findByClass(targets.bufferValue, "prettyValue")).toHaveLength(1);
+        const compactDiv = findByClass(targets.bufferValue, "compactValue")[0] as HTMLElement | undefined;
+        const prettyDiv  = findByClass(targets.bufferValue, "prettyValue")[0] as HTMLElement | undefined;
+        expect(compactDiv).toBeDefined();
+        expect(prettyDiv).toBeDefined();
+        if (compactDiv !== undefined && prettyDiv !== undefined) {
+            const compactStyle: Record<string, string> = {};
+            const prettyStyle: Record<string, string>  = {};
+            Object.defineProperty(compactDiv, "style", { value: compactStyle, configurable: true });
+            Object.defineProperty(prettyDiv,  "style", { value: prettyStyle,  configurable: true });
+            compactDiv.onclick?.(null as unknown as PointerEvent);
+            expect(compactStyle["display"]).toBe("none");
+            expect(prettyStyle["display"]).toBe("block");
+            prettyDiv.onclick?.(null as unknown as PointerEvent);
+            expect(compactStyle["display"]).toBe("block");
+            expect(prettyStyle["display"]).toBe("none");
+        }
         expect(targets.publicKeyValue.textContent).toContain("der: 30593013");
         expect(targets.publicKeyValue.textContent).toContain("x:");
         expect(targets.signatureExpectedValue.textContent).toContain("der: 3045");
         expect(targets.signatureCheckValue.getAttribute("data-state")).toBe("invalid");
 
-        // Preformatted & plain variants
+        // OCMF edge variants: prefix text before first separator, single separator, zero separators
+        renderMeasurementDetails({
+            intro: { methodName: "OCMF", cryptoAlgorithm: "P-256", template: "{methodName}" },
+            plainText: {
+                kind:                   "ocmf",
+                header:                 "OCMF",
+                raw:                    'OCMFv1|{"FV":"1.0"}|{"SD":"ab"}',
+                payload:                { FV: "1.0" },
+                signature:              { SD: "ab" },
+                payloadLabelResolver:   (_path, key) => key,
+                signatureLabelResolver: (_path, key) => key
+            },
+            hashedPlainText: { value: "h" }
+        }, targets);
+        expect(findByClass(targets.bufferValue, "ocmfSeparator")).toHaveLength(4);
+
+        renderMeasurementDetails({
+            intro: { methodName: "OCMF", cryptoAlgorithm: "P-256", template: "{methodName}" },
+            plainText: {
+                kind:                   "ocmf",
+                header:                 "OCMF",
+                raw:                    'OCMFx|{"FV":"1.0"}',
+                payload:                { FV: "1.0" },
+                signature:              {},
+                payloadLabelResolver:   (_path, key) => key,
+                signatureLabelResolver: (_path, key) => key
+            },
+            hashedPlainText: { value: "h" }
+        }, targets);
+        expect(targets.bufferValue.textContent).toContain("OCMFx|");
+
+        renderMeasurementDetails({
+            intro: { methodName: "OCMF", cryptoAlgorithm: "P-256", template: "{methodName}" },
+            plainText: {
+                kind:                   "ocmf",
+                header:                 "OCMF",
+                raw:                    "OCMFrawbody",
+                payload:                {},
+                signature:              {},
+                payloadLabelResolver:   (_path, key) => key,
+                signatureLabelResolver: (_path, key) => key
+            },
+            hashedPlainText: { value: "h" }
+        }, targets);
+        expect(targets.bufferValue.textContent).toContain("OCMFrawbody");
+
+        // Preformatted (with mock style), plain, and omitted derXY/derRS/leadingFour fallback + invalid non-clickable signature
+        const bufferStyle: Record<string, string> = {};
+        Object.defineProperty(targets.bufferValue, "style", { value: bufferStyle, configurable: true });
         renderMeasurementDetails({
             intro: { methodName: "PCDF", cryptoAlgorithm: "P-256", template: "{methodName}" },
             plainText: { kind: "preformatted", text: "line1\nline2" },
             hashedPlainText: { value: "hash" },
-            publicKey: { kind: "plain", value: "plain-pk" },
+            publicKey: { kind: "plain", value: "plain-pk", signatures: [{ valid: false, signer: "Untrusted CA", clickable: false }] },
             expectedSignature: { kind: "plain", value: "plain-sig" }
         }, targets);
         expect(targets.bufferValue.textContent).toBe("line1\nline2");
+        expect(bufferStyle["whiteSpace"]).toBe("pre");
         expect(targets.publicKeyValue.textContent).toBe("plain-pk");
         expect(targets.signatureExpectedValue.textContent).toBe("plain-sig");
 
-        // Plain text variant & non-04 leadingFour
+        // Plain text variant, leadingFour fallback, derXY/derRS missing optionals, statusItems without headline
+        renderMeasurementDetails({
+            intro: { methodName: "EDL40", cryptoAlgorithm: "P-192", template: "{methodName}" },
+            plainText: { kind: "fields", rows: [{ label: "OnlyStatus", statusItems: ["S1"], hexSlice: "01" }] },
+            hashedPlainText: { value: "hash2" },
+            publicKey: { kind: "leadingFour", value: "04", fallback: "empty-tail" },
+            expectedSignature: { kind: "derRS" }
+        }, targets);
+        expect(targets.infoDiv.textContent).toContain("S1");
+        expect(targets.publicKeyValue.textContent).toBe("04 empty-tail");
+        expect(targets.signatureExpectedValue.textContent).toContain("der: -");
+
         renderMeasurementDetails({
             intro: { methodName: "EDL40", cryptoAlgorithm: "P-192", template: "{methodName}" },
             plainText: { kind: "text", text: "raw-text" },
             hashedPlainText: { value: "hash2" },
-            publicKey: { kind: "leadingFour", value: "02aabbccdd" }
+            publicKey: { kind: "leadingFour", value: "", fallback: "no-key" },
+            expectedSignature: { kind: "rs" }
         }, targets);
         expect(targets.bufferValue.textContent).toBe("raw-text");
-        expect(targets.publicKeyValue.textContent).toBe("02aabbcc dd");
+        expect(targets.publicKeyValue.textContent).toBe("no-key");
+
+        renderMeasurementDetails({
+            intro: { methodName: "EDL40", cryptoAlgorithm: "P-192", template: "{methodName}" },
+            plainText: { kind: "text", text: "raw-text" },
+            hashedPlainText: { value: "hash2" },
+            publicKey: { kind: "derXY", value: "3059" }
+        }, targets);
+        expect(targets.publicKeyValue.textContent).toContain("x:\u00A0\u00A0 -");
     });
 
     test("renderMeasurementValueDetails handles missing method, errors, and discards superseded concurrent renders", async () => {
@@ -333,6 +461,12 @@ describe("ChargyGUI safe DOM helpers and renderer", () => {
         const returnedError = await renderMeasurementValueDetails(errorValue, targets);
         expect(returnedError?.message).toBe("malformed record");
         expect(targets.hashedBufferValue.textContent).toBe("");
+
+        // Active rejection is rethrown to caller
+        const throwingValue = {
+            method: { BuildMeasurementDetails: (): Promise<IMeasurementDetailModel> => Promise.reject(new Error("active boom")) }
+        } as unknown as IMeasurementValue;
+        await expect(renderMeasurementValueDetails(throwingValue, targets)).rejects.toThrow("active boom");
     });
 
     test("SessionElementRegistry associates DOM elements outside ChargyCore session objects", () => {

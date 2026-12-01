@@ -14,15 +14,44 @@ versions and are always listed first below.
 
 ### Added
 
+- Bilingual PTB (**EU MID / WELMEC 7.2 / PTB-A 50.7**), **EU CRA**, and
+  **EU NIS2** audit guides matching `ChargyCore.TS`: English in
+  [`documentation/AUDIT.md`](documentation/AUDIT.md) and German in
+  [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md) (both shipped in the
+  npm tarball).
 - Vendored, SHA-256-pinned CycloneDX 1.6 and SPDX 2.3 JSON schemas under
   `schemas/` (not shipped in the npm tarball) so `npm run sbom:validate` runs
   100 % offline and verifies schema integrity on both local and `--remote` runs.
-- Expanded Schicht-A and security audit tests:
+- Enforced **17 per-file branch-coverage gates** (`npm run test:coverage` via
+  `@vitest/coverage-v8` in `vitest.config.ts` and CI job `supply-chain-audit`)
+  covering all 3 Layer-A modules (`80–100 %`), all 8 Layer-B modules
+  (`85–100 %`), and 6 pure-logic Layer-C modules (`75–95 %`).
+- Cross-OS reproducible-build verification (`scripts/compare-cross-os-builds.mjs`,
+  `npm run verify:cross-os`) with `reproducible-build-matrix` (Linux, Windows,
+  macOS) and `reproducible-build-compare` jobs in `.github/workflows/ci.yml`,
+  plus uncompressed `.tar` digests, SRI integrity, and `TARBALL-SHA{256,512}SUMS.txt`.
+- Packed-tarball consumer test (`scripts/test-packed-consumer.mjs`,
+  `npm run test:consumer`): packs the real `.tgz`, verifies embedded
+  `sourcesContent` in all 40 `.js.map` files, compiles a strict `NodeNext`
+  (`skipLibCheck: false`) TypeScript consumer across all package exports, and
+  executes it in Node.
+- Expanded Layer-A, Layer-B, and Layer-C test suites (6 suites / 42 tests):
+  - `tests/layerBCModules.test.ts`: direct unit tests for `browserFiles`,
+    `roamingNetworks`, `anchorKeyTrust`, `trustAnchorPreview`,
+    `trustAnchorData`, `stationProofData`, `sessionPriceData`,
+    `pricePublicationData`, `sessionPOIData`, `sessionMeterKeyView`,
+    `poiConsistencyView`, `MemoryPOIObservedHistory`, and `MemoryWitnessPolicy`.
   - `tests/measurementDetailsRenderer.test.ts`: full coverage of
     `renderMeasurementValueDetails` (including superseded concurrent render &
-    rejection discarding), OCMF/preformatted/text/`derXY`/`derRS`/`plain`
-    formats, safe intro substitution, `onShowPKIDetails` signer forwarding, and
-    non-empty default header restoration.
+    rejection discarding), hover links, OCMF toggle & edge variants,
+    preformatted/text/`derXY`/`derRS`/`plain` formats, safe intro substitution,
+    `onShowPKIDetails` signer forwarding, and non-empty default header
+    restoration.
+  - `tests/sharedComponents.test.ts` & `tests/poiIntegration.test.ts`: full
+    coverage of `poiURLs`, `securityFingerprint`, `securityFingerprintView`
+    clipboard states, `poiTransport` (`Content-Length`/streaming/bodyless),
+    `liveLinkTrust` (IPv4-in-IPv6/NAT64, lifecycle, month-end clamping), and
+    valid/duplicate RFC-9052/9679 COSE Ed25519 keys in `trustedPublicKeys`.
   - `tests/historicalSessionPanel.test.ts`: non-empty `bindings` rendering via
     `ownerDocument`, `identity-conflict`/`record-conflict` signature states, and
     fully verified state.
@@ -33,6 +62,8 @@ versions and are always listed first below.
 
 ### Changed
 
+- Set `"newLine": "lf"` in `tsconfig.build.json` so emitted `.js`/`.d.ts` files
+  are byte-for-byte identical across Linux, Windows, and macOS.
 - Raise `@open-charging-cloud/chargy-core` dependency to `^0.19.2`.
 - Reorder `npm run verify` to `typecheck && lint && build && test` so compiled
   `dist/` security and core-asset checks execute on every run.

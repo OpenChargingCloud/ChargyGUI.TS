@@ -18,7 +18,8 @@
     "CHANGELOG.md",
     "SECURITY.md",
     "LICENSE",
-    "documentation/AUDIT.md"
+    "documentation/AUDIT.md",
+    "documentation/AUDIT.de.md"
   ],
   "exports": {
     ".": {
@@ -45,10 +46,13 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:consumer": "node scripts/test-packed-consumer.mjs",
     "sbom": "node scripts/generate-sbom.mjs",
     "sbom:validate": "node scripts/validate-sboms.mjs",
     "checksums": "node scripts/verify-reproducible-build.mjs --checksums-only",
     "verify:reproducible": "node scripts/verify-reproducible-build.mjs",
+    "verify:cross-os": "node scripts/compare-cross-os-builds.mjs",
     "verify": "npm run typecheck && npm run lint && npm run build && npm test",
     "prepare": "npm run build",
     "prepublishOnly": "npm run verify"
@@ -62,6 +66,7 @@
     "@eslint/js": "^10.0.1",
     "@oozcitak/dom": "3.0.0",
     "@types/node": "^26.6.6",
+    "@vitest/coverage-v8": "^5.1.2",
     "ajv": "6.15.0",
     "ajv-formats-draft2019": "1.6.1",
     "eslint": "^10.14.0",

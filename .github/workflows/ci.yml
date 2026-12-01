@@ -54,9 +54,8 @@ jobs:
       - name: Test
         run: npm test -- --reporter=default --reporter=junit --outputFile.junit=artifacts/test-${{ matrix.leg }}.xml
 
-      - name: Verify reproducible build on Windows
-        if: runner.os == 'Windows'
-        run: npm run verify:reproducible
+      - name: Verify packed consumer exports & TypeScript declarations
+        run: npm run test:consumer
 
       - name: Upload test results
         if: ${{ !cancelled() }}
@@ -67,8 +66,10 @@ jobs:
 
   supply-chain-audit:
     # Verifies deterministic two-pass builds, SHA-256/SHA-512 artifact
-    # checksums, and CycloneDX 1.6 + SPDX 2.3 SBOM generation for PTB
-    # (WELMEC 7.2 / PTB-A 50.7) and EU CRA (Regulation (EU) 2024/2847) audits.
+    # checksums, per-file branch-coverage gates, Chromium IndexedDB migration,
+    # and CycloneDX 1.6 + SPDX 2.3 SBOM generation & offline schema validation
+    # for PTB (WELMEC 7.2 / PTB-A 50.7), EU CRA (Reg. (EU) 2024/2847), and
+    # EU NIS2 (Dir. (EU) 2022/2555) audits.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -89,6 +90,11 @@ jobs:
         run: |
           sha256sum -c artifacts/SHA256SUMS.txt
           sha512sum -c artifacts/SHA512SUMS.txt
+          sha256sum -c artifacts/TARBALL-SHA256SUMS.txt
+          sha512sum -c artifacts/TARBALL-SHA512SUMS.txt
+
+      - name: Enforce per-file branch-coverage gates (Layer A, B & pure Layer C)
+        run: npm run test:coverage
 
       - name: Exercise archive migration in Chromium (against compiled dist/)
         run: |
@@ -124,5 +130,94 @@ jobs:
             artifacts/sbom.spdx.json
             artifacts/SHA256SUMS.txt
             artifacts/SHA512SUMS.txt
+            artifacts/TARBALL-SHA256SUMS.txt
+            artifacts/TARBALL-SHA512SUMS.txt
             artifacts/build-manifest.json
             artifacts/*.tgz
+
+  reproducible-build-matrix:
+    # Builds and packs the release artifacts independently on Linux, Windows,
+    # and macOS using the exact same Node.js version, verifying intra-OS
+    # two-pass determinism on each runner before cross-OS comparison.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            os_label: linux
+          - os: windows-latest
+            os_label: windows
+          - os: macos-latest
+            os_label: macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.18'
+          cache: npm
+
+      - name: Install dependencies (locked)
+        run: npm ci
+
+      - name: Verify two-pass build and npm tarball determinism (${{ matrix.os_label }})
+        run: npm run verify:reproducible
+
+      - name: Upload OS build manifest and checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: reproducible-build-${{ matrix.os_label }}
+          path: |
+            artifacts/build-manifest.json
+            artifacts/SHA256SUMS.txt
+            artifacts/SHA512SUMS.txt
+            artifacts/TARBALL-SHA256SUMS.txt
+            artifacts/TARBALL-SHA512SUMS.txt
+
+  reproducible-build-compare:
+    # Proves that Linux, Windows, and macOS produce byte-for-byte identical
+    # published files and npm pack archives (PTB WELMEC 7.2 / EU CRA / EU NIS2).
+    needs: [reproducible-build-matrix]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.18'
+
+      - name: Download Linux, Windows, and macOS build manifests
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: reproducible-build-*
+          path: artifacts/cross-os
+
+      - name: Compare SHA-256 and SHA-512 manifests directly (Linux vs. Windows vs. macOS)
+        run: |
+          cmp -s artifacts/cross-os/reproducible-build-linux/SHA256SUMS.txt artifacts/cross-os/reproducible-build-windows/SHA256SUMS.txt
+          cmp -s artifacts/cross-os/reproducible-build-linux/SHA256SUMS.txt artifacts/cross-os/reproducible-build-macos/SHA256SUMS.txt
+          cmp -s artifacts/cross-os/reproducible-build-linux/SHA512SUMS.txt artifacts/cross-os/reproducible-build-windows/SHA512SUMS.txt
+          cmp -s artifacts/cross-os/reproducible-build-linux/SHA512SUMS.txt artifacts/cross-os/reproducible-build-macos/SHA512SUMS.txt
+
+      - name: Compare published files, uncompressed .tar, and .tgz digests across all OSes
+        run: |
+          node scripts/compare-cross-os-builds.mjs \
+            artifacts/cross-os/reproducible-build-linux/build-manifest.json \
+            artifacts/cross-os/reproducible-build-windows/build-manifest.json \
+            artifacts/cross-os/reproducible-build-macos/build-manifest.json \
+            --out-dir artifacts/cross-os-report \
+            --github-summary
+
+      - name: Upload cross-OS reproducibility report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: cross-os-reproducibility-report
+          path: |
+            artifacts/cross-os-report/cross-os-reproducibility-report.json
+            artifacts/cross-os-report/cross-os-reproducibility-report.md

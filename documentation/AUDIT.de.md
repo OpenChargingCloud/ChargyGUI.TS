@@ -1,0 +1,362 @@
+# Audit-Leitfaden für ChargyGUI.TS (EU MID / PTB, EU CRA & EU NIS2)
+
+> **Sprache / Language:** [English (`AUDIT.md`)](AUDIT.md) | **Deutsch (`AUDIT.de.md`)**
+
+Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek **`@open-charging-cloud/chargy-gui`** (`ChargyGUI.TS`). Es richtet sich sowohl an Prüfstellen im gesetzlichen Mess- und Eichrecht (**Physikalisch-Technische Bundesanstalt (PTB)**, insb. AG 8.51 Metrologiesoftware / FB 2.3) als auch an **Benannte Stellen nach EU CRA** sowie an **NIS2-regulierte Ladeinfrastrukturbetreiber (CPOs, Stadtwerke, eMSPs)** und deren Prüfer im Umfeld des **BSI**.
+
+> **Regulatorischer Hinweis (Multi-Regime-Abgrenzung):** In der Praxis fallen **EU MID**, **EU CRA** und **EU NIS2** in die Zuständigkeit **unterschiedlicher Prüfstellen und Aufsichtsbehörden** — die PTB prüft ausschließlich Mess- und Eichrecht, nicht Produkt-Cybersicherheit nach CRA oder Betreiberpflichten nach NIS2. Dieser Leitfaden dokumentiert alle drei Perspektiven bewusst in **einem konsistenten, widerspruchsfreien Referenzdokument**, damit Hersteller, Prüfstellen und Betreiber auf derselben technischen Evidenzbasis arbeiten können (ergänzend zum Audit-Leitfaden der Schicht 1 in `ChargyCore.TS/documentation/AUDIT.de.md`).
+
+---
+
+## 1. Prüfgegenstand, Normativer Rahmen & Zuständigkeiten
+
+| Merkmal | Wert |
+|---|---|
+| Paketname | `@open-charging-cloud/chargy-gui` |
+| Aktuelle Version | `0.2.1` (siehe [`package.json`](../package.json)) |
+| Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
+| Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
+| Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.19.2` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.2.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
+
+### 1.1 Abgrenzung der Regelwerke & Prüfstellen
+
+| Regelwerk | Prüfebene | Zuständige Stelle (DE / EU) | Rolle von `ChargyGUI.TS` & Prüfungsfokus |
+|---|---|---|---|
+| **EU MID (RL 2014/32/EU)**, MessEG / MessEV, **WELMEC 7.2**, **PTB-A 50.7** | **Produkt** (Metrologie & Eichrecht) | **PTB** / Benannte Stelle nach MID (Modul B/D/F) | **Prüfgegenstand (Schicht A)**: unverfälschte, XSS- und Race-Condition-freie Anzeige geprüfter Messwerte, Zähleridentitäten, öffentlicher Schlüssel, Hashes und Prüfergebnisse (PTB-A 50.7 Abschn. 3.1.1.3 B); strikte Softwaretrennung von `ChargyCore.TS` (`SessionElementRegistry`, keine DOM-Kontamination metrologischer Datenstrukturen); Software-Identifikation & Freeze |
+| **EU CRA (VO (EU) 2024/2847)** | **Produkt** (Cybersicherheit „Product with Digital Elements“) | **Benannte Stelle nach CRA** (Art. 39 ff.) / Marktüberwachungsbehörde | **Software-Komponente** (Abgrenzung Open-Source-Bibliothek `AGPL-3.0-only` / Open-Source-Steward nach **Art. 24** vs. kommerzieller Hersteller/Inverkehrbringer nach **Art. 13**): Security-by-Design (XSS-/SSRF-/DoS-Schutz), Risikobewertung, maschinenlesbare & schema-validierte SBOM, Reproducible Builds, Schwachstellenmanagement (Anhang I & VII) |
+| **EU NIS2 (RL (EU) 2022/2555)** & deutsches BSIG | **Einrichtung / Betreiber** *(keine Benannte Stelle)* | **BSI** (nationale Aufsichtsbehörde) & Betreiber-Auditoren | **Lieferketten-, Client-Sicherheits- & Krypto-Nachweis** für regulierte Betreiber im Sektor Energie (Anhang I Sektor 1 Elektrizität, inkl. Betreiber von Ladepunkten nach RL (EU) 2019/944 Art. 2 Nr. 33): Art. 21 Abs. 2 lit. d/e/f/h & Art. 23 |
+| **EU AFIR (VO (EU) 2023/1804)** & **DSGVO (VO (EU) 2016/679)** *(Kontext)* | **Ladeinfrastruktur / Preistransparenz & Privacy-by-Design** | Nationale Markt-/Regulierungs- & Datenschutzbehörden | Kontextbezug für Schicht-C-Preistransparenz ([`src/sessionPricePanel.ts`](../src/sessionPricePanel.ts), [`src/pricePublicationData.ts`](../src/pricePublicationData.ts)) sowie datensparsame Speicherung ohne Bewegungsprofile ([`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts), `credentials: "omit"`, `referrerPolicy: "no-referrer"`) |
+
+---
+
+## 2. Softwaretrennung & Schichtenmodell (WELMEC 7.2 / PTB-A 50.7)
+
+### 2.1 Drei-Schichten-Ökosystem
+
+Um den von der PTB zu prüfenden eichrechtlichen Kern (`ChargyCore.TS`) vollständig von DOM-, Browser-, Netzwerk- und Trust-UI-Belangen zu trennen, gliedert sich das Chargy-Ökosystem in drei strikt getrennte Schichten:
+
+```mermaid
+flowchart TD
+    subgraph Shells["Schicht 3: Plattform-Shells (nicht eichrechtlich relevant)"]
+        Web["ChargyWebApp (Browser)"]
+        Desktop["ChargyDesktopApp (Electron / IPC-Fetch via setDefaultPOIFetch)"]
+        Mobile["ChargyMobileApp (Cordova iOS/Android)"]
+    end
+
+    subgraph GUI["Schicht 2: ChargyGUI.TS (@open-charging-cloud/chargy-gui) — Gegenstand dieses Leitfadens"]
+        LR["Schicht A: Legally Relevant Presentation Core (XSS-freier Detail-Renderer, domHelpers, SessionElementRegistry)"]
+        CC["Schicht B: Container-, Transport- & Convenience-Layer (SSRF/Transport-Policy, LiveLink TOFU-Store, URL/EVSE-Schutz, Visual Fingerprints, Browser-Dateien)"]
+        EXP["Schicht C: Experimental / Extensions (WWCP-POI Trust-UI, Live-POI, Station Proofs, Lineage, Observed History, Witness Policies, Preisbindung)"]
+    end
+
+    subgraph Core["Schicht 1: ChargyCore.TS (@open-charging-cloud/chargy-core) — 100 % DOM-frei"]
+        CoreVerify["Eichrechtliche Signaturprüfung, Messwert-Parsing, Plausibilität & IMeasurementDetailModel"]
+    end
+
+    subgraph POI["Kryptografische POI-Verifikationsbibliothek"]
+        WWCP["@open-charging-cloud/wwcp-poi (Single-Instance über ./wwcp-poi)"]
+    end
+
+    Web --> GUI
+    Desktop --> GUI
+    Mobile --> GUI
+    LR --> CoreVerify
+    CC --> WWCP
+    EXP --> CoreVerify
+    EXP --> WWCP
+```
+
+**Zentrale Trennungsgarantien:**
+- **Keine eigene Eichrechts-Signaturprüfung in `ChargyGUI.TS`:** Sämtliche mathematischen Messwert-, Hash- und Signaturprüfungen erfolgen ausschließlich im 100 % DOM-freien `@open-charging-cloud/chargy-core` (siehe `ChargyCore.TS/documentation/AUDIT.de.md`).
+- **Datengetriebene Darstellung statt HTML-Generierung im Core:** `ChargyGUI.TS` konsumiert ausschließlich die unveränderlichen, DOM-freien `IMeasurementDetailModel`-Strukturen von `ChargyCore.TS` und erzeugt daraus DOM-Knoten über sichere APIs (`createElement`, `createTextNode`, `textContent`, `createElementNS`).
+- **Keine Mutation von `ChargyCore`-Sitzungsobjekten:** Die Zuordnung zwischen geprüften `IChargingSession`-Objekten und ihren UI-Containern erfolgt extern über [`SessionElementRegistry`](../src/sessionUIState.ts) (`WeakMap<IChargingSession, HTMLDivElement>`).
+- **Null unsichere HTML-/Code-Injektions-Sinks (`src/` & `dist/`):** Keine Datei unter `src/` und kein kompiliertes Modul unter `dist/` verwendet `.innerHTML`, `.outerHTML`, `.insertAdjacentHTML`, `.setHTMLUnsafe`, `.createContextualFragment`, `new DOMParser`, `.srcdoc`, `document.write`/`writeln`, `eval()`, `new Function()` oder String-`setTimeout`/`setInterval`. Diese Invariante wird automatisch in [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) gegen `src/*.ts` **und** `dist/*.js` geprüft.
+- **Kein gecachtes „Green Flag“ im Trust-/POI-Layer:** Lokale IndexedDB-Speicher (`TrustStore`, `SessionEvidenceStore`, `POIObservedHistoryStore`, `POIWitnessTrustStore`) speichern ausschließlich Original-Evidenz und explizite lokale Benutzerentscheidungen — niemals zwischengespeicherte Verifikationsurteile.
+
+### 2.2 Interne Abgrenzung innerhalb von `ChargyGUI.TS`
+
+Alle **40 Quelldateien** unter `src/` (sowie das Build-Hilfsskript [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs)) sind eindeutig genau einer der folgenden drei Klassen zugeordnet:
+
+#### Schicht A — Legally Relevant Presentation Core (eichrechtlich relevante Anzeige- & Trennungsschicht)
+Diese Module bilden den für PTB-A 50.7 / WELMEC 7.2 relevanten Präsentationskern. Sie gewährleisten, dass Messwerte, Zähleridentitäten, Hashes, öffentliche Schlüssel, erwartete Signaturen und das Prüfergebnis (`valid`/`invalid`) unverfälscht, deterministisch und ohne XSS-, Spoofing- oder Race-Condition-Risiko angezeigt werden. Jede Änderung in dieser Schicht erfordert eine Änderungsbewertung gemäß Abschnitt 8.1.
+
+| Bereich | Quelldateien | Verantwortung |
+|---|---|---|
+| **Messwert-Detail-Renderer** | [`src/measurementDetailsRenderer.ts`](../src/measurementDetailsRenderer.ts) | XSS-freies Rendering von `IMeasurementDetailModel` (`renderMeasurementDetails`, `renderMeasurementValueDetails`): vollständiger Reset zwischen Aufrufen, Verwerfen überholter paralleler Renders (`pendingMeasurements`), Single-Pass-Substitution in `renderIntro`, Klartext-Felder mit Hex-Markierung, OCMF-Kompakt-/Pretty-Ansicht, Hash, Public Key (`plain`, `leadingFour`, `derXY`), erwartete Signatur (`plain`, `rs`, `derRS`) und `data-state`-Verifikations-Badge |
+| **Sichere DOM-Bausteine** | [`src/domHelpers.ts`](../src/domHelpers.ts) | Zentrale XSS-freie DOM-Helfer (`escapeHTML`, `clearElement`, `createDiv`, `createDiv2`, `createIcon`, `setIconContent`, `appendRelevanceBadge`, `createSafeExternalLink`, `createTextPopup`, `setLocalizedContent`, `renderPrettyJSON`, Fullscreen-Helfer); strikte URL-Schema-Prüfung (`http:`/`https:` + `rel="noopener noreferrer"`); lokalisierte Texte erlauben ausschließlich `<span class="important">` |
+| **Externe Sitzungs-UI-Zuordnung** | [`src/sessionUIState.ts`](../src/sessionUIState.ts) | `SessionElementRegistry` (`WeakMap<IChargingSession, HTMLDivElement>`) zur strikten WELMEC-7.2-Trennung von DOM-Zustand und metrologischen Core-Objekten |
+| **Kontrollierter Einstieg & Core-Asset-Sync** | [`src/index.ts`](../src/index.ts), [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs) | Re-Export von `@open-charging-cloud/chargy-core` und Byte-für-Byte-geprüfte Übernahme von `i18n.json`, `validationRules.json` und `package.json` nach `dist/core/` |
+
+#### Schicht B — Container-, Transport-, Eingabe- & Convenience-Layer (nicht-metrologische Vorverarbeitung & Sicherheitsgrenzen)
+Diese Module übernehmen Datei-Vorverarbeitung, Transport- und SSRF-Härtung, URL-/EVSE-ID-Validierung, datenschutzfreundliches Origin-Pinning sowie rein visuelle Fingerprint-Darstellung. Sie beeinflussen das mathematische Prüfergebnis von `ChargyCore.TS` **nicht**, bilden jedoch wegen ihrer unmittelbaren Exponiertheit gegenüber unkontrollierten Eingaben und Netzwerkantworten einen zentralen Schwerpunkt der **EU-CRA-** und **EU-NIS2-Prüfung**.
+
+| Bereich | Quelldateien | Verantwortung & Sicherheitsgrenzen |
+|---|---|---|
+| **Transport-Abstraktion & Payload-Limits** | [`src/poiTransport.ts`](../src/poiTransport.ts) | Austauschbare Fetch-Brücke (`getDefaultPOIFetch`, `setDefaultPOIFetch` für Electron-IPC); Streaming-Größenbegrenzung (`readResponseWithinLimit` prüft `Content-Length` und bricht Streams oberhalb von `maxPayloadBytes` hart ab) |
+| **SSRF-Schutz, Transport-Policy & LiveLink TOFU-Store** | [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts) | Blockiert Klartext-Protokolle (`http:`/`ws:`) sowie Loopback-, RFC-1918-, Link-Local- und IPv6-gekapselte IPv4-Ziele (`isLoopbackHost`, `isPrivateNetworkHost`, `transportProtocolProblem`, `pollTargetProblem`); begrenzt Refresh-Intervalle (`5 s – 24 h`) und Payloads (`1 MiB` Default); speichert Origin-Zustimmungen OpenSSH-analog gehasht mit `HMAC-SHA-256` + 32-Byte-Salt (`upsertTrustedOrigin`, `matchesTrustedOrigin`), Idle-Expiry (`6 Monate` Default, `[1, 120]`), Label-Sanitizing und Hostname-Schmuggel-Schutz |
+| **EVSE-ID- & Endpunkt-Validierung** | [`src/poiURLs.ts`](../src/poiURLs.ts) | Strikte Validierung von EVSE-IDs (`stationEVSEId`: 1–256 Zeichen, keine Steuerzeichen, kein Whitespace, keine `/`, `\`, `?`, `#`, `.`, `..`) und sichere URL-Konstruktion (`stationProofURL`, `stationPriceStatementsURL`) ohne Path-Traversal |
+| **Browser-Dateierkennung & SVG-Normalisierung** | [`src/browserFiles.ts`](../src/browserFiles.ts) | MIME-/Endungserkennung (`browserFileTypeFromName`, `browserFileTypeFromNameOrData`), Dateinamensnormalisierung und Pixel-scharfe SVG-QR-Normalisierung (`normalizeDroppedSVGImageData`) |
+| **Visuelle Sicherheits-Fingerprints** | [`src/securityFingerprint.ts`](../src/securityFingerprint.ts), [`src/securityFingerprintView.ts`](../src/securityFingerprintView.ts) | Deterministische `drunken-bishop-v1`-Darstellung (17×9-Raster, 1–64 Byte Hex) als SVG + Volltext-Anzeige/Copy-Button; explizit **reine Darstellung, keine Vertrauensentscheidung** |
+| **Single-Instance-Brücke & Konfigurationsparser** | [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), [`src/trustedPublicKeys.ts`](../src/trustedPublicKeys.ts), [`src/roamingNetworks.ts`](../src/roamingNetworks.ts) | Single-Instance-Export von `@open-charging-cloud/wwcp-poi`; Fail-Closed-JSONL-Parser für gebündelte Schlüssel (`parseTrustedPublicKeysJSONL`: lehnt UTF-8-BOM, Syntaxfehler und doppelte Key-IDs ab); Gruppierung authentifizierter vs. unverifizierter Roaming-Netzwerke |
+
+#### Schicht C — Experimental / Extensions (WWCP-POI Trust-UI, Live-Transparenz, Preisbindung & historische Evidenz)
+Diese **27 Module** realisieren die UI-Panels, Datenlader und IndexedDB-Speicher für WWCP Proof-of-Integrity (POI), LiveLink-Sitzungen, Stationsnachweise, Policy-Succession, lokale Equivocation-Erkennung und Tarif-/Preisprüfung. Für diese Erweiterungen wird **noch keine abschließende PTB-Baumusterprüfbescheinigung** vorausgesetzt; sie greifen **niemals** in die klassischen Eichrechts-Prüfpfade ein.
+
+| Bereich | Quelldateien | Status & Sicherheitsabgrenzung |
+|---|---|---|
+| **Trust-Anchor-Import, Vorschau & KeyStatement-Verifikation** | [`src/trustAnchorImport.ts`](../src/trustAnchorImport.ts), [`src/trustAnchorPreview.ts`](../src/trustAnchorPreview.ts), [`src/trustAnchorData.ts`](../src/trustAnchorData.ts), [`src/trustAnchorDataView.ts`](../src/trustAnchorDataView.ts), [`src/anchorKeyTrust.ts`](../src/anchorKeyTrust.ts), [`src/anchorKeyTrustView.ts`](../src/anchorKeyTrustView.ts) | Preflight-Erkennung (QR/Text), Vorschau ohne automatischen Download, Download nur über explizite Anchor-URLs (`/keyStatement`, max. `1 MiB`, `credentials: "omit"`, `redirect: "error"`, `cache: "no-store"`), Policy-gebundene Schlüsselautorisierung |
+| **Trust-Store, Trust-Context, Policy-Lineage & UI-Verwaltung** | [`src/trustStore.ts`](../src/trustStore.ts), [`src/trustManagement.ts`](../src/trustManagement.ts), [`src/poiTrustContext.ts`](../src/poiTrustContext.ts), [`src/poiTrustLineage.ts`](../src/poiTrustLineage.ts), [`src/trustTransitionView.ts`](../src/trustTransitionView.ts) | IndexedDB `ChargyTrustManagement` (transaktionale Snapshots ohne Vermischung von Anchor & gelöschten Schlüsseln; max. 32 Transitions / `8 MiB`; Integritätsprüfung gegen `trustAnchorStorageId` & `stationProofStorageId`), vollständige Lineage-Reverifikation ab Bootstrap-Root (`derivePOITrustLineage`), keine gespeicherten Vertrauens-Tokens |
+| **Lokale Versionshistorie (Equivocation-Schutz) & Witness-Policies** | [`src/poiObservedHistory.ts`](../src/poiObservedHistory.ts), [`src/poiConsistencyView.ts`](../src/poiConsistencyView.ts), [`src/poiWitnessTrust.ts`](../src/poiWitnessTrust.ts), [`src/poiWitnessManagement.ts`](../src/poiWitnessManagement.ts) | IndexedDB `ChargyPOIObservedHistory` (max. `16 MiB`, versiegelt via `observedVersionsChecksum`, Tab-übergreifende Invalidierung über `BroadcastChannel` ohne Übergabe vertrauenswürdiger Zustände) & `ChargyPOIWitnessTrust` (max. `1 MiB`, Optimistic Concurrency über UUID-Revisionen; Empfehlungen erteilen keine Autorität) |
+| **Stationsnachweise & Zählerschlüssel-Ansicht** | [`src/stationProofData.ts`](../src/stationProofData.ts), [`src/stationProofView.ts`](../src/stationProofView.ts), [`src/stationProofPanel.ts`](../src/stationProofPanel.ts), [`src/sessionMeterKeyView.ts`](../src/sessionMeterKeyView.ts) | Download nur von autorisierten Anchor-Spiegeln (`stationProofMaxBytes = 2 MiB`, Timeouts `15 s` / `30 s`, erneute Snapshot-Prüfung nach I/O), Abbruch veralteter UI-Writes bei Navigation |
+| **Live-POI-Sitzungen, Sitzungsevidenz & historische Prüfung** | [`src/livePOISession.ts`](../src/livePOISession.ts), [`src/sessionPOIData.ts`](../src/sessionPOIData.ts), [`src/sessionPOIPanel.ts`](../src/sessionPOIPanel.ts), [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts), [`src/historicalSessionPanel.ts`](../src/historicalSessionPanel.ts) | LiveLink-Kontinuität & Equivocation-Aufzeichnung (`observeRejectedLiveCandidate`), Preis-Pinning, Größenlimits (`8 MiB` POI-Input, `4 MiB` Live-/Historical-/Price-Evidenz, `16 MiB` Archiv / `2 MiB` UTF-8-Snapshot in `ChargySessionEvidence` v2), paginiertes Archiv (`listPage`), Content-Hash-Identität (`sessionEvidenceId`), strikte EVSE-Konflikterkennung (`sessionEVSEId`) |
+| **Preis- & Tarifbindung (inkl. Witness-Receipts)** | [`src/sessionPriceData.ts`](../src/sessionPriceData.ts), [`src/sessionPricePanel.ts`](../src/sessionPricePanel.ts), [`src/pricePublicationData.ts`](../src/pricePublicationData.ts) | Beschränkter Abruf von `/priceStatements` (`2 MiB`) und Witness-Publication-Receipts (max. `16` Abfragen, `64` Receipts, `4 MiB` Gesamtbudget, `referrerPolicy: "no-referrer"`, keine Übertragung von Kunden- oder Startdokumenten) |
+
+---
+
+## 3. Bedrohungsmodell & Vertrauensgrenzen (Threat Model — EU CRA Anh. I & VII / WELMEC 7.2)
+
+### 3.1 Vertrauensgrenzen (Trust Boundaries)
+
+```mermaid
+flowchart LR
+    Untrusted["Nicht vertrauenswürdige Eingaben (Messdaten-Metadaten, QR-Codes, LiveLink-URLs, externe POI-Server, IndexedDB-Daten)"]
+    TB1["Vertrauensgrenze 1: Schicht B (SSRF-/Protokoll-Filter, EVSE-ID-Validierung, Streaming-Payload-Limits, JSONL-Parser)"]
+    TB2["Vertrauensgrenze 2: Schicht A (XSS-freier DOM-Renderer, Single-Pass-Substitution, Concurrency-Reset, WeakMap-Trennung)"]
+    TB3["Vertrauensgrenze 3: Delegierte Kryptografie (ChargyCore.TS & @open-charging-cloud/wwcp-poi, keine gecachten Green Flags)"]
+    Shell["Vertrauensgrenze 4: Plattform-Shell (CSP, Electron IPC/Preload, Browser-Sandbox, OS)"]
+
+    Untrusted --> TB1 --> TB3 --> TB2 --> Shell
+```
+
+### 3.2 Angreifermodell & Schutzziele (Risikobewertung)
+
+**Angenommener Angreifer:** Ein externer oder manipulativer Akteur (z. B. kompromittiertes CPO-/EMP-Backend, bösartiger QR-Code an einer Ladesäule, manipulierter POI-Spiegelserver oder gefälschte Rechnung), der beliebige Text-, JSON-, URL-, Bild- oder Netzwerkdaten an `ChargyGUI.TS` übergibt — **ohne** volle Kompromittierung des lokalen Betriebssystems oder Browsers des Endnutzers.
+
+| Bedrohung / Angriffsvektor | Risiko ohne Gegenmaßnahme | Technische Kontrolle in `ChargyGUI.TS` | Automatisierter Nachweis |
+|---|---|---|---|
+| **DOM-XSS / HTML-Injection über Messwert- oder Signer-Felder** | Einschleusung von Skriptcode im Kontext der WebApp/Electron-App; Fälschung des angezeigten Prüfergebnisses | Striktes DOM-API-Rendering (`createTextNode`/`textContent`), 0 verbotene Sinks (11 geprüfte Muster in `src/*.ts` & `dist/*.js`), Single-Pass-Substitution in `renderIntro`, URL-Schema-Allowlist (`http:`/`https:`) | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) |
+| **UI-Race-Condition / Stale-Render-Spoofing** | Langsame Prüfung eines alten ungültigen/gültigen Messwerts überschreibt verspätet den aktuell ausgewählten Dialog | Vollständiger DOM-Reset vor jedem Render (`resetMeasurementDetails`), `pendingMeasurements`-Token-Guard verwirft überholte Ergebnisse & Rejections; `generation`-Zähler & `AbortController` in Panels | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`src/historicalSessionPanel.ts`](../src/historicalSessionPanel.ts), [`src/trustManagement.ts`](../src/trustManagement.ts) |
+| **SSRF & lokales Netzwerk-Scanning über LiveLink/POI-URLs** | Bösartiger QR-Code zwingt Browser/Electron zum Auslesen interner Dienste (`127.0.0.1`, RFC 1918, Cloud-Metadata `169.254.169.254`) | Striktes `https:`/`wss:`-Default; Blockade von Loopback, RFC 1918, Link-Local, ULA & IPv4-in-IPv6 (`::ffff:`, `::/96`, NAT64 `64:ff9b::/96`); `credentials: "omit"`, `redirect: "error"`, Ablehnung von URL-Zugangsdaten | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts) |
+| **Path-Traversal / URL-Injection über EVSE-IDs** | Manipulierte `EVSEId` (`../admin`) lenkt Proof-/Preisabrufe auf falsche Endpunkte um | `stationEVSEId` verbietet Steuerzeichen, Whitespace, `/`, `\`, `?`, `#`, `.`, `..` und > 256 Zeichen; Query/Fragment werden gestrippt | [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) |
+| **DoS durch übergroße Antworten / Polling-Flut** | Speichererschöpfung (OOM) oder DDoS durch bösartigen QR-Code mit extremem Refresh-Intervall | Streaming-Abbruch in `readResponseWithinLimit`; harte Byte-Grenzen (`1–16 MiB`); Timeouts (`15 s` / `30 s`); Refresh-Clamping (`5 s – 24 h`); Receipt-Deckel (max. 16 Abfragen / 64 Receipts / 4 MiB) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
+| **Bewegungsprofil-Leckage aus lokalem Origin-Store (Privacy)** | Snapshot eines Browser-Profils verrät alle besuchten Ladebetreiber und interne Endpunkte | OpenSSH-analog gehashter Origin-Store (`HMAC-SHA-256` + 32-Byte-CSPRNG-Salt pro Eintrag), zeitkonstanter Vergleich, Anti-Hostname-Smuggling (`trustLabelForOrigin`), Idle-Expiry | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
+| **TOCTOU / Cached-Green-Flag-Manipulation & Equivocation** | Veraltete oder zurückgerollte Schlüssel/Stationsnachweise bleiben fälschlich „grün“ | Kein Speichern von Vertrauensurteilen; jeder Abruf liest transaktional neu ein (inkl. Re-Check nach I/O); Content-Hash-Verifikation in `SessionEvidenceStore`/`TrustStore`; lokale Versionshistorie (`POIObservedHistoryStore`) | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) |
+| **DOM-Kontamination metrologischer Core-Daten** | UI-Knoten am `IChargingSession`-Objekt brechen WELMEC-7.2-Trennung oder Serialisierung | Externe Zuordnung über `WeakMap` (`SessionElementRegistry`), verifiziert durch `"GUI" in session === false` | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) |
+
+### 3.3 Bewusste Scope-Grenzen (Was `ChargyGUI.TS` ausdrücklich NICHT löst)
+- **Mathematische Messwert-Signaturprüfung:** Erfolgt ausschließlich in `@open-charging-cloud/chargy-core` (Schicht 1); `ChargyGUI.TS` zeigt das unveränderte Prüfergebnis an.
+- **Host-Plattform-Härtung (Schicht 3):** Content-Security-Policy (CSP), Electron-`contextIsolation`/IPC-Bridge-Policies, Cordova-WebView-Berechtigungen und OS-Sandboxing liegen in der Verantwortung der jeweiligen Plattform-Shell (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`).
+- **Kompromittierte lokale Laufzeitumgebung:** Angreifer mit vollem Schreibzugriff auf Browser-Prozess, Browser-Erweiterungen oder OS liegen außerhalb des Schutzbereichs einer clientseitigen JavaScript-Bibliothek.
+
+---
+
+## 4. Normative Konformitätsmatrizen (EU MID, EU CRA & EU NIS2)
+
+### 4.1 EU MID (2014/32/EU), MessEG/MessEV, WELMEC 7.2 (Risikoklasse C) & PTB-A 50.7
+
+| WELMEC-7.2- / PTB-Anforderung | Technische Umsetzung in `ChargyGUI.TS` | Nachweis / Verifikation |
+|---|---|---|
+| **P1 — Software-Identifikation** | Eindeutige Paketversion ([`package.json`](../package.json)), deterministische SHA-256-/SHA-512-Prüfsummen über alle 171 veröffentlichten Dateien & das gepackte `.tgz`-Tarball (`artifacts/SHA512SUMS.txt`, `artifacts/build-manifest.json`) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), Abschnitt 7 & 8 |
+| **P2 / PTB-A 50.7 Abschn. 3.1.1.3 B — Unverfälschte Anzeige** | Direkte, 1:1-datengetriebene Darstellung von Klartext-Feldern, Hex-Slices, Hash, Public Key, erwarteter Signatur und Prüfergebnis (`valid`/`invalid`) aus `IMeasurementDetailModel` ohne HTML-Interpretation; vollständiger Reset & Verwerfen überholter paralleler Renders | [`src/measurementDetailsRenderer.ts`](../src/measurementDetailsRenderer.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) |
+| **P3 / P4 — Schutz gegen unzulässige Beeinflussung & Spoofing** | 0 XSS-/Code-Injection-Sinks in `src/` & `dist/`; URL-Schema-Allowlist (`createSafeExternalLink`); strikte 3-Zustands-Trennung (`valid` / `warning` / `invalid`) in historischen Prüfansichten; kein gecachtes „Green Flag“ | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`tests/historicalSessionPanel.test.ts`](../tests/historicalSessionPanel.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) |
+| **Extension S — Softwaretrennung** | Dreistufige Trennung (Core vs. GUI vs. Shell) sowie interne Klassifizierung Schicht A / B / C; `SessionElementRegistry` (`WeakMap`) verhindert DOM-Felder an `ChargyCore`-Objekten; Byte-für-Byte-geprüfter Core-Asset-Sync (`dist/core/*`) | Abschnitt 2, [`src/sessionUIState.ts`](../src/sessionUIState.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
+| **Extension I — Langzeitarchivierung (Schicht C)** | Original-Evidenz wird im IndexedDB-Archiv (`SessionEvidenceStore` v2) unverändert aufbewahrt und bei jedem Öffnen, Exportieren oder Anzeigen gegen ihren SHA-256-Content-Digest neu geprüft; beschädigte Einträge werden isoliert markiert | [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts), [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) |
+
+### 4.2 EU CRA (Verordnung (EU) 2024/2847 — Produkt-Cybersicherheit & Anhang VII)
+
+> **Rollenabgrenzung (Art. 13 vs. Art. 24 EU CRA):** Als unter `AGPL-3.0-only` veröffentlichte Open-Source-Bibliothek unterstützt `ChargyGUI.TS` sowohl kommerzielle Hersteller, die die Bibliothek in ein Produkt mit digitalen Elementen (z. B. Desktop-/Mobile-Transparenzsoftware) integrieren (**Art. 13**), als auch Anforderungen an Open-Source-Software-Stewards (**Art. 24**). Die folgende Tabelle deckt **Anhang I Teil I & II** sowie die technische Dokumentation nach **Anhang VII** ab:
+
+| EU-CRA-Anforderung | Technische Umsetzung in `ChargyGUI.TS` | Nachweis / Verifikation |
+|---|---|---|
+| **Anhang I Teil I (1) — Security-by-Design, keine bekannten ausnutzbaren Schwachstellen** | Minimaler Produktions-Abhängigkeitsbaum (`@open-charging-cloud/chargy-core`, `@open-charging-cloud/wwcp-poi`, auditiertes `@noble/hashes`); lockfile-gepinnte Installation; keine Legacy-Template-Engines oder unsicheren HTML-Sanitizer; 0 Vulnerabilities in `npm audit` | `npm audit --omit=dev --audit-level=high` in CI (`supply-chain-audit`); [`package-lock.json`](../package-lock.json) |
+| **Anhang I Teil I (2)(a)/(b) — Sichere Standardkonfiguration** | Standardmäßig nur `https:`/`wss:` erlaubt (`ITransportAllowances` leer/strikt); `credentials: "omit"`, `redirect: "error"`, `cache: "no-store"`, `referrerPolicy: "no-referrer"`; keine impliziten Netzwerkzugriffe beim Import/Preview; keine voreingestellten Witness-Vertrauenslisten (`witnesses: []`) | [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts), [`src/stationProofData.ts`](../src/stationProofData.ts), [`src/poiWitnessTrust.ts`](../src/poiWitnessTrust.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
+| **Anhang I Teil I (2)(e)/(f) — Integrität & Vertraulichkeit (Privacy-by-Design)** | OpenSSH-analog gehashter Origin-Store (`HMAC-SHA-256` + 32-Byte-CSPRNG-Salt, zeitkonstanter Vergleich, Anti-Hostname-Smuggling); SHA-256-Integritätsbindung in `TrustStore`, `SessionEvidenceStore` und `POIObservedHistoryStore`; keine gecachten Autorisierungs-Flags | [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts), [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts), [`src/poiObservedHistory.ts`](../src/poiObservedHistory.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
+| **Anhang I Teil I (2)(g)/(i) — Verfügbarkeit & DoS-Härtung** | Streaming-Payload-Abbruch via `readResponseWithinLimit`; harte UTF-8-Byte-Grenzen (`1–16 MiB`); feste Request-/Gesamt-Timeouts (`15 s` / `30 s`); Refresh-Clamping (`5 s – 86.400 s`); Receipt-Begrenzung | [`src/poiTransport.ts`](../src/poiTransport.ts), [`src/stationProofData.ts`](../src/stationProofData.ts), [`src/pricePublicationData.ts`](../src/pricePublicationData.ts), [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts) |
+| **Anhang I Teil I (2)(j) — Minimierung der Angriffsfläche** | 0 unsichere HTML-/Code-Injektions-Sinks in `src/*.ts` **und** `dist/*.js`; URL-Schema-Allowlisting; EVSE-ID-Pfad-Traversal-Schutz; SSRF-Filter (inkl. IPv4-in-IPv6); ESLint `strictTypeChecked` (`--max-warnings=0`) & TS 6; Commit-SHA-gepinnte GitHub Actions mit `permissions: { contents: read }` | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`eslint.config.js`](../eslint.config.js), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
+| **Anhang I Teil II (1) — Maschinenlesbare & validierte SBOM** | Deterministische Erzeugung von **CycloneDX 1.6** (`sbom.cdx.json`) **und** **SPDX 2.3** (`sbom.spdx.json`) inkl. PURLs, Lizenzen, Abhängigkeitsgraph und SHA-512-Hashes sowie 100 % Offline-Schema-Validierung gegen SHA-256-gepinnte offizielle Schemas (`schemas/`) | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs), CI-Job `supply-chain-audit` |
+| **Anhang I Teil II (2)/(5) & Art. 14 — Schwachstellenbehandlung & Meldefähigkeit** | Vertrauliche Meldung über GitHub Private Vulnerability Reporting sowie PGP (`0xC6CBE6A4`); klare Support-Versionstabelle (`0.2.x`). Unterstützt kommerzielle Integratoren bei der **24h-Frühwarnung / 72h-Meldung** nach Art. 14 CRA gegenüber ENISA/CSIRT | [`SECURITY.md`](../SECURITY.md), [`CHANGELOG.md`](../CHANGELOG.md) |
+| **Anhang I Teil II (8) & Anhang VII — Technische Dokumentation & Reproduzierbarkeit** | Zweckbestimmung, Architektur (Abschnitt 2), Threat Model (Abschnitt 3), Traceability Matrix (Abschnitt 5), Krypto-Inventar (Abschnitt 6), Zwei-Pass-Reproducible-Builds sowie automatisierter **Cross-OS-Byte-Vergleich (Linux vs. Windows vs. macOS)** über publizierte Dateien, unkomprimiertes `.tar` und `.tgz`-Archive | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs), [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) |
+
+### 4.3 EU NIS2 (Richtlinie (EU) 2022/2555 & BSIG) — Lieferketten-Nachweise für Betreiber (CPOs / Stadtwerke / eMSPs)
+
+Ladeinfrastrukturbetreiber (CPOs), Stadtwerke und Energieversorger fallen im Sektor **Energie (Anhang I Sektor 1 Elektrizität)** unter die Risikomanagement- und Meldepflichten der **EU NIS2**. Obwohl NIS2 **keine Produktzertifizierung durch eine Benannte Stelle** vorsieht, müssen Betreiber im Rahmen von BSI-Prüfungen die Sicherheit ihrer Software-Lieferkette und der an Endkunden ausgelieferten Prüf-/Transparenzsoftware nachweisen. `ChargyGUI.TS` stellt hierfür folgende prüffähige Nachweise bereit:
+
+| NIS2-Artikel (RL 2022/2555) | Anforderung an den Betreiber (CPO / eMSP) | Konkreter Nachweis durch `ChargyGUI.TS` |
+|---|---|---|
+| **Art. 21 Abs. 2 lit. d — Sicherheit der Lieferkette** | Nachvollziehbarkeit von Komponenten, Drittbibliotheken, Build-Integrität und CI-Härtung bei Zulieferern | Deterministische & **offline schema-validierte CycloneDX-1.6- & SPDX-2.3-SBOMs**, lockfile-gepinnte Abhängigkeiten (`package-lock.json`), Cross-OS byte-identische Builds über Linux, Windows und macOS (`SHA512SUMS.txt`, `TARBALL-SHA512SUMS.txt`, `.tgz`), Packed-Consumer-Verifikation (`npm run test:consumer`), Commit-SHA-gepinnte GitHub Actions mit `permissions: { contents: read }`, täglicher/CI-geprüfter `npm audit` |
+| **Art. 21 Abs. 2 lit. e — Sicherheit bei Erwerb, Entwicklung & Wartung inkl. Schwachstellenmanagement** | Geordneter Prozess für Schwachstellenmeldungen, Patches und sichere Entwicklung | [`SECURITY.md`](../SECURITY.md) (Private Vulnerability Reporting + PGP `0xC6CBE6A4`), strikte statische Analyse (`tsc`, `eslint --max-warnings=0`), dokumentierte Änderungsklassifizierung & PTB-Freeze-Regeln (Abschnitt 8), lückenloses [`CHANGELOG.md`](../CHANGELOG.md) |
+| **Art. 21 Abs. 2 lit. f — Bewertung der Wirksamkeit von Risikomanagementmaßnahmen** | Kontinuierliche, reproduzierbare technische Verifikation statt bloßer Papierkonzepte | Automatisierte CI-Prüfung über Ubuntu, Windows & macOS: 6 Vitest-Suites (42 Tests inkl. XSS-/SSRF-/Concurrency-/Integritäts-Audit auf `src/` & `dist/`), **17 erzwungene Per-File-Branch-Coverage-Gates** (`npm run test:coverage`), strikter Packed-Consumer-Test (`npm run test:consumer`), Headless-Chromium-Migrationstest gegen kompiliertes `dist/`, täglicher Nightly-Lauf mit Floating-Dependency-Check & Audit-Report |
+| **Art. 21 Abs. 2 lit. h — Konzepte und Verfahren für Kryptografie und Verschlüsselung** | Transparenz über eingesetzte kryptografische Verfahren, Transportverschlüsselung und Post-Quantum-Readiness | Vollständiges Kryptografie-Inventar (Abschnitt 6): erzwungenes `https:`/`wss:` per Default, `HMAC-SHA-256` mit 256-Bit-CSPRNG-Salt im TOFU-Store, `SHA-256`-Content-Integrität; delegierte Verifikation an `@open-charging-cloud/chargy-core` (inkl. FIPS-204-ML-DSA-Migrationspfad) und `@open-charging-cloud/wwcp-poi` |
+| **Art. 23 — Berichtspflichten bei Sicherheitsvorfällen (24h / 72h / 1 Monat)** | Betreiber müssen erhebliche Vorfälle fristgerecht an das BSI melden können | Vertrauliche Erstkoordination über [`SECURITY.md`](../SECURITY.md) und GitHub Security Advisories mit eindeutigen betroffenen Versionsbereichen (`0.2.x`), sodass integrierende Betreiber ihre Betroffenheitsanalyse innerhalb der 24h-/72h-Frist durchführen können |
+
+---
+
+## 5. Traceability Matrix (Anforderung / Modul → Code → Positive & Negative Tests)
+
+### 5.1 Funktionsbereiche (Präsentation, Transport, Trust & POI)
+
+| Bereich / Funktion | Schicht | Quelldatei(en) & zentrale Symbole | Positive Testfälle (erwartetes Verhalten) | Negative & Randfall-Testfälle (Angriff / Ablehnung) |
+|---|---|---|---|---|
+| **Eichrechtlicher Messwert-Detail-Renderer** | A | [`src/measurementDetailsRenderer.ts`](../src/measurementDetailsRenderer.ts) (`renderMeasurementDetails`, `renderMeasurementValueDetails`) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) (Felder, Hex-Visualisierung, OCMF, `preformatted`, `text`, `leadingFour`/`derXY`/`plain`-Public-Key, `rs`/`derRS`/`plain`-Signatur, `data-state`-Badge, PKI-Callback, Header-Restore, async `renderMeasurementValueDetails`) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) (XSS-Neutralisierung in Status-Items/Signer-Namen, sichere Single-Pass-Substitution gegen `$&`/`{cryptoAlgorithm}`, Verwerfen überholter paralleler Renders & Rejections, fehlende Methode, zurückgegebener `Error`) |
+| **XSS-freie DOM-Helfer & Pretty-JSON** | A | [`src/domHelpers.ts`](../src/domHelpers.ts) (`escapeHTML`, `createDiv`, `createDiv2`, `setIconContent`, `setLocalizedContent`, `createSafeExternalLink`, `renderPrettyJSON`) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) (Encoding, Textknoten, `https://`-Links mit `rel="noopener noreferrer"`, erlaubtes `span.important`, dekoratives `aria-hidden`-Icon) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) (XSS in JSON-Keys/Values/Label-Resolver, Ablehnung von `javascript:`- und `data:`-URLs als Textknoten, Neutralisierung injizierter `<img>`/`<b>`/`<script>`-Tags) |
+| **WELMEC-7.2-Sitzungstrennung (`WeakMap`)** | A | [`src/sessionUIState.ts`](../src/sessionUIState.ts) (`SessionElementRegistry`) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) (`set`/`get`/`delete` verknüpft DOM-Element extern) | [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) (prüft explizit `"GUI" in session === false` — Core-Objekt bleibt unverändert) |
+| **Visuelle Sicherheits-Fingerprints** | B | [`src/securityFingerprint.ts`](../src/securityFingerprint.ts), [`src/securityFingerprintView.ts`](../src/securityFingerprintView.ts) (`fingerprintBytes`, `drunkenBishop`, `renderSecurityFingerprint`) | [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) (deterministisches 17×9-Raster `drunken-bishop-v1`, Schrittsumme = `bytes.length * 4`, SVG-`<rect>`-Rendering & Attribute) | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (Ablehnung leerer Strings, Nicht-Hex-Zeichen und Eingaben > 64 Bytes) |
+| **EVSE-ID- & POI-URL-Validierung** | B | [`src/poiURLs.ts`](../src/poiURLs.ts) (`stationEVSEId`, `stationProofURL`, `stationPriceStatementsURL`) | [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) (Trimming, kanonischer Aufbau von `/EVSEs/<id>/proof` und `/priceStatements` unter Entfernen von Query/Fragment) | [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) (Ablehnung von Path-Traversal `../escape` und Whitespace in EVSE-IDs) |
+| **POI-Transport & Streaming-Limit** | B | [`src/poiTransport.ts`](../src/poiTransport.ts) (`getDefaultPOIFetch`, `setDefaultPOIFetch`, `readResponseWithinLimit`) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts) (Override & Restore der Fetch-Brücke, gültige Antwort innerhalb des Byte-Limits) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts) (harter Abbruch bei Überschreitung von `maxPayloadBytes`) |
+| **LiveLink-SSRF-Schutz & gehashter TOFU-Origin-Store** | B | [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts) (`upsertTrustedOrigin`, `matchesTrustedOrigin`, `isLoopbackHost`, `isPrivateNetworkHost`, `transportProtocolProblem`, `pollTargetProblem`, `sanitizeTrustLabel`, `trustLabelForOrigin`, `parseTrustedOriginsStore`, `pruneExpiredTrustedOrigins`) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (HMAC-SHA-256 Matching, individuelle Random-Salts, kein Klartext-Origin im JSON, HTTPS/WSS zulässig, Loopback im Dev-Modus, Idle-Expiry-Pruning) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (Ablehnung von `http:`, `javascript:`, `file:`, Loopback, RFC 1918, Link-Local, IPv4-mapped IPv6, `__proto__`/`toString`/unbekannten Algorithmen, defektem Base64, Hostname-Smuggling, Steuer-/Bidi-Zeichen, korruptem Store-JSON) |
+| **Browser-Dateityp-Erkennung, SVG-Normalisierung & Live-Input-Vorfilter** | B / C | [`src/browserFiles.ts`](../src/browserFiles.ts), [`src/livePOISession.ts`](../src/livePOISession.ts), [`src/sessionPOIData.ts`](../src/sessionPOIData.ts) (`browserFileTypeFromName`, `browserFileTypeFromNameOrData`, `browserFileNameFromNameAndType`, `normalizeDroppedSVGImageData`, `originalLiveInput`, `hasSessionPOIContext`, `readSessionPOIEvidence`, `evidenceForSession`, `replaceSessionPOIEvidence`, `exportSessionPOIEvidence`, `sessionEVSEId`, `liveEVSEId`) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/layerBCModules.test.ts`](../tests/layerBCModules.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (alle Bild-MIME-Typen, XML-/SVG-Normalisierung, POI-Evidenz-Parse/Zuordnung/Replace/Export-Roundtrip, konsistente EVSE-IDs) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/layerBCModules.test.ts`](../tests/layerBCModules.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (Binär-PNG im Live-Input wirft nicht, fehlerhafte/konkurrierende/EVSE-fremde POI-Evidenz abgelehnt, ungültiger Export abgelehnt, widersprüchliche EVSE-IDs werfen Fehler) |
+| **Gebündelte Public-Keys (JSONL), Evidenz-Archiv & Migration** | B / C | [`src/trustedPublicKeys.ts`](../src/trustedPublicKeys.ts), [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts) (`parseTrustedPublicKeysJSONL`, `sessionEvidenceId`, `readStoredSessionEvidence`, `SessionEvidenceStore`) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (gültige COSE-Ed25519-JSONL-Schlüssel, gültige leere JSONL, gültiger SHA-256-Evidenz-Datensatz), [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) (IndexedDB v1→v2 Migration, Cursor-Pagination `listPage()`, Re-Verifikation via `get()`, Löschung auf kompiliertem `dist/`) | [`tests/poiIntegration.test.ts`](../tests/poiIntegration.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) (Ablehnung von UTF-8-BOM, doppelten Key-IDs, ungültigem JSONL mit Zeilennummer, manipulierten Archivierungs-Dokumenten via Digest-Mismatch, Multibyte-UTF-8 `policySnapshot` > 2 MiB, beschädigtem v1-Record in IndexedDB) |
+| **Trust-Anchors, Roaming-Netzwerke, POI-Loader & Verifikations-Views** | B / C | [`src/roamingNetworks.ts`](../src/roamingNetworks.ts), [`src/anchorKeyTrust.ts`](../src/anchorKeyTrust.ts), [`src/trustAnchorPreview.ts`](../src/trustAnchorPreview.ts), [`src/trustAnchorData.ts`](../src/trustAnchorData.ts), [`src/stationProofData.ts`](../src/stationProofData.ts), [`src/sessionPriceData.ts`](../src/sessionPriceData.ts), [`src/pricePublicationData.ts`](../src/pricePublicationData.ts), [`src/sessionMeterKeyView.ts`](../src/sessionMeterKeyView.ts), [`src/poiConsistencyView.ts`](../src/poiConsistencyView.ts), [`src/poiObservedHistory.ts`](../src/poiObservedHistory.ts), [`src/poiWitnessTrust.ts`](../src/poiWitnessTrust.ts) | [`tests/layerBCModules.test.ts`](../tests/layerBCModules.test.ts) (Policy-gebundene Schlüsselzustände, Anzeigenamen-Fallback, QR-/JSON-/URL-Anchor-Parsing & Vorschau-Rendering, Mirror-Fallback bei HTTPS-StationProof- & SessionPrice-Loadern, alle Zählerschlüssel- & Konsistenzzustände, `MemoryPOIObservedHistory`, `MemoryWitnessPolicy`) | [`tests/layerBCModules.test.ts`](../tests/layerBCModules.test.ts) (Isolation unverifizierter Roaming-Netzwerke, abgelaufene/gelöschte/unbekannte Schlüssel, ungültige Anchors, Transport-Policy- & HTTP-Fehler-Blockierung, Witness-Query-Grenzen & 1-MiB-Policy-Limit, ObservedHistory-Scope-/Generations-Mismatch & Abort) |
+| **Historisches Sitzungs-Panel (3-Zustands-Anzeige)** | C | [`src/historicalSessionPanel.ts`](../src/historicalSessionPanel.ts) (`HistoricalSessionPanel`) | [`tests/historicalSessionPanel.test.ts`](../tests/historicalSessionPanel.test.ts) (vollständig verifizierte Sitzung mit `bindings`/Fingerprint-SVG über `ownerDocument`, `valid`-Zustand, Checkpoint- & Witness-Anzeige) | [`tests/historicalSessionPanel.test.ts`](../tests/historicalSessionPanel.test.ts) (`invalid-signature`, `unsupported`, `identity-conflict` & `record-conflict` mit ungültiger Signatur, fehlende Inklusion) |
+
+### 5.2 Querschnitts-, Sicherheits- & WELMEC-/CRA-/NIS2-Anforderungen
+
+| Anforderung | Normbezug | Quelldatei(en) | Automatisierte Verifikation |
+|---|---|---|---|
+| **Null HTML-/Script-Injektions-Sinks (`src/` & `dist/`) & Core-Asset-Treue** | WELMEC 7.2, PTB-A 50.7, EU CRA Anh. I Teil I (2)(j) | Gesamtes Verzeichnis `src/*.ts`, kompiliertes `dist/*.js` & `dist/core/*` | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (prüft `src/*.ts` **und** `dist/*.js` auf 11 verbotene Sinks inkl. `innerHTML`, `DOMParser`, `setHTMLUnsafe`, `createContextualFragment`, `srcdoc`, `eval`, String-`setTimeout`; Byte-Vergleich von `dist/core/*` gegen `@open-charging-cloud/chargy-core`) |
+| **Strikte statische Typ-, Lint- & Packed-Consumer-Prüfung** | EU CRA Anh. I Teil I (1)/(2)(j), EU NIS2 Art. 21(2)(e)/(f) | [`tsconfig.json`](../tsconfig.json), [`tsconfig.build.json`](../tsconfig.build.json), [`eslint.config.js`](../eslint.config.js), [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | `npm run typecheck` (`strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `noImplicitOverride`), `npm run lint` (`strictTypeChecked`, `--max-warnings=0`) & `npm run test:consumer` (striktes `NodeNext`, `skipLibCheck: false`, alle Paket-Exports & eingebettetes `sourcesContent` aus dem gepackten `.tgz` geprüft) |
+| **Erzwungene Per-File-Branch-Coverage-Gates (17 Module)** | WELMEC 7.2, EU CRA Anh. I Teil I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` erzwingt 17 dateispezifische Branch-Schwellwerte über alle 3 Schicht-A-Module, alle 8 Schicht-B-Module und 6 Pure-Logic-Schicht-C-Module im CI-Job `supply-chain-audit`) |
+| **Cross-OS reproduzierbare Build-Artefakte & Prüfsummen** | WELMEC 7.2 (Software-Identifikation), EU CRA Anh. I Teil II (8), EU NIS2 Art. 21(2)(d) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs), [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs) | `npm run verify:reproducible` + `sha256sum -c` / `sha512sum -c` (`SHA*SUMS.txt` & `TARBALL-SHA*SUMS.txt`) + automatisierter Cross-OS-Vergleich (`reproducible-build-matrix` & `reproducible-build-compare` über Linux, Windows und macOS in CI) |
+| **Deterministische & schema-validierte SBOM (CycloneDX 1.6 & SPDX 2.3)** | EU CRA Anh. I Teil II (1), EU NIS2 Art. 21(2)(d) | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | `SOURCE_DATE_EPOCH=... npm run sbom`, Byte-Vergleich (`cmp -s`) & `npm run sbom:validate` gegen SHA-256-gepinnte Offline-Schemas (`schemas/`) im CI-Job `supply-chain-audit` |
+
+---
+
+## 6. Kryptografie-Inventar, Schlüssellängen & bewusste Einschränkungen
+
+### 6.1 Direkt in `ChargyGUI.TS` eingesetzte kryptografische Primitive & Visualisierungsverfahren
+
+`ChargyGUI.TS` implementiert **keine eigenen Signaturalgorithmen oder Kurvenarithmetik**. Direkt aufgerufen werden ausschließlich die folgenden Primitive:
+
+| Primitiv / Verfahren | Standard | Schlüssel- / Ausgabelänge | Implementierung | Einsatz in `ChargyGUI.TS` |
+|---|---|---|---|---|
+| **HMAC-SHA-256** | RFC 2104 / FIPS 180-4 | 256-Bit Key (frischer 32-Byte-Salt pro Eintrag) → 256-Bit MAC | `@noble/hashes/hmac.js` + `@noble/hashes/sha2.js` in [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts#L134-L207) | OpenSSH-analoges Hashing gespeicherter LiveLink-Origins (Schutz gegen Bewegungsprofile & Harvesting; zeitkonstanter Byte-Vergleich) |
+| **SHA-256 (Content-Adressierung & Integrität)** | FIPS 180-4 (+ RFC 8785 Canonical JSON bzw. deterministisches `JSON.stringify` bei festen Schlüsseln) | 256 Bit (32 B / 64 Hex-Zeichen) | `hash("sha256", ...)` & `canonicalJSONBytes` aus `@open-charging-cloud/wwcp-poi` | Deterministische Speicher-IDs, Policy-/Netzwerk-Identitäten & Integritäts-Prüfsummen in [`src/trustStore.ts`](../src/trustStore.ts), [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts) (`JSON.stringify` mit fester Schlüsselreihenfolge; `savedAt` bewusst außerhalb der Content-ID), [`src/poiTrustContext.ts`](../src/poiTrustContext.ts), [`src/poiTrustLineage.ts`](../src/poiTrustLineage.ts), [`src/poiWitnessTrust.ts`](../src/poiWitnessTrust.ts), [`src/livePOISession.ts`](../src/livePOISession.ts), [`src/poiObservedHistory.ts`](../src/poiObservedHistory.ts) |
+| **CSPRNG (`getRandomValues`, `randomUUID`)** | W3C Web Crypto API | 256 Bit (Salt) / 122 Bit Entropie (UUIDv4) | Laufzeit-`crypto.getRandomValues` & `crypto.randomUUID` | Frische 32-Byte-Salts in [`src/liveLinkTrust.ts`](../src/liveLinkTrust.ts#L246), Revisions-/Generations-IDs gegen Race-Conditions in [`src/poiWitnessTrust.ts`](../src/poiWitnessTrust.ts#L48) und [`src/poiObservedHistory.ts`](../src/poiObservedHistory.ts#L36) |
+| **Drunken Bishop (`drunken-bishop-v1`)** | Kompatibel zu OpenSSH / Styx | Eingabe: 1–64 Bytes (8–512 Bit) → 17×9-Besuchsraster | [`src/securityFingerprint.ts`](../src/securityFingerprint.ts) | **Nicht-kryptografische visuelle Darstellung** von Hex-Fingerprints (reine Wiedererkennungshilfe, kein Identifikator) |
+
+### 6.2 Delegierte Kryptografie in Abhängigkeiten
+
+Alle asymmetrischen Signaturprüfungen, ASN.1-DER-/COSE-/CBOR-Dekodierungen und Merkle-Beweise werden strikt an die spezialisierten Kernbibliotheken delegiert:
+
+| Abhängigkeit | Kryptografischer Verantwortungsbereich | Referenziertes Detail-Inventar |
+|---|---|---|
+| **`@open-charging-cloud/chargy-core@^0.19.2`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
+| **`@open-charging-cloud/wwcp-poi@^0.2.0`** (Single-Instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), nutzt `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verifikation von WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle-Inklusionsbeweisen, PriceStatements, Witness-Publication-Receipts, Trust-Transitions & `observedVersionsChecksum` | Paket `@open-charging-cloud/wwcp-poi@0.2.0` (`@noble/curves`, `@noble/hashes`, `@noble/ciphers`, `@noble/post-quantum`, `@vanaheimr/cose`, `@vanaheimr/metrological-cbor`) |
+
+### 6.3 Bewusste Einschränkungen, Architektur-Invarianten & Fail-Closed-Entscheidungen
+
+1. **Keine eigene Eichrechts-Kryptografie im GUI-Layer:** `ChargyGUI.TS` prüft niemals selbst Signaturen von Messwerten; es zeigt ausschließlich die von `ChargyCore.TS` gelieferten Verifikationsmodelle an.
+2. **Keine persistierten „Green Flags“ oder Autorisierungs-Caches:** Weder `TrustStore` noch `SessionEvidenceStore` oder `POIObservedHistoryStore` speichern ein wiederverwendbares „Vertrauenswürdig“-Flag. Jeder Prüfaufruf über `POITrustService` liest den aktuellen lokalen Zustand transaktional neu ein und verifiziert die Original-Dokumente ab den lokalen Wurzeln erneut (inkl. Re-Check nach Netzwerk-I/O gegen TOCTOU-Races).
+3. **Policy-gebundene Isolation statt globaler Vertrauens-Union:** Manuell akzeptierte Schlüssel gelten strikt für genau eine Anchor-Policy (`trustAnchorStorageId(anchor)`). Unverifizierte oder fremde Policies werden in [`src/roamingNetworks.ts`](../src/roamingNetworks.ts) isoliert gehalten; Dokument-Empfehlungen (z. B. Witness-Vorschläge oder Trust-Transitions) ändern niemals automatisch lokales Vertrauen.
+4. **Explizite Grenzen des gehashten LiveLink-Origin-Stores (`src/liveLinkTrust.ts`):** Wie bei OpenSSH `HashKnownHosts` verhindert der 32-Byte-Per-Entry-Salt vorberechnete Tabellen und die Korrelation zweier Installationen. **Bewusste Grenze:** Öffentlich bekannte Endpunkt-URLs können bei lokalem Zugriff weiterhin per Einzel-Rateversuch geprüft werden. Unbekannte Algorithmus-Bezeichner werden erhalten, matchen aber niemals (Fail-Closed).
+5. **Drunken Bishop ist keine kryptografische Hash-Funktion:** `drunken-bishop-v1` (17×9-Raster) dient ausschließlich der visuellen Mustererkennung; [`renderSecurityFingerprint`](../src/securityFingerprintView.ts) stellt stets zusätzlich den vollständigen Hex-Fingerprint zum exakten Vergleich bereit.
+6. **Strikte Transport- & SSRF-Policy (Fail-Closed):** Externe POI-/LiveLink-Abrufe sind standardmäßig ausschließlich über `https:` an öffentliche Internet-Hosts zulässig (`credentials: "omit"`, `redirect: "error"`, `cache: "no-store"`, Ablehnung eingebetteter URL-Zugangsdaten). Entwicklungs-Ausnahmen (`ITransportAllowances`) sind nur über explizite Aufruf-/Build-Parameter möglich — niemals über Dokument-Inhalte.
+7. **Keine privaten Schlüssel im GUI-Layer:** `ChargyGUI.TS` verwaltet, speichert und verwendet keine privaten Signierschlüssel.
+8. **Grenzen der IndexedDB-Integritätsprüfung:** Die SHA-256-Content-IDs und Checksummen schützen vor zufälliger Datenkorruption, Schema-Drift und naiven Manipulationen, bieten aber keinen Hardware-Schutz gegen einen vollständig kompromittierten Browser-Prozess oder Angreifer mit Schreibzugriff auf die Browser-Datenbank.
+
+---
+
+## 7. SBOM, Checksummen & Reproducible-Build-Prüfung
+
+Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Identifikation über SHA-512), für **EU CRA Anhang I Teil II** (maschinenlesbare & validierte SBOM) sowie für **EU NIS2 Art. 21(2)(d)** stehen reproduzierbare Skripte direkt im Repository bereit und laufen automatisch in GitHub Actions.
+
+### 7.1 Lokale & CI-Befehle
+
+| Befehl | Skript | Zweck |
+|---|---|---|
+| `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (6 Suites / 42 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`) |
+| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **17 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 6 Pure-Logic-Schicht-C-Module (`75–95 %`) |
+| `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packt das reale `.tgz`, prüft eingebettetes `sourcesContent` in allen 40 `.js.map`-Dateien, kompiliert einen strikten `NodeNext`-Consumer (`skipLibCheck: false`) gegen alle Paket-Exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`) und führt ihn aus |
+| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 171 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
+| `npm run verify:cross-os` | [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs) | Vergleicht `build-manifest.json`-Ausgaben über Linux, Windows und macOS (publizierte Dateien, unkomprimiertes `.tar` und `.tgz`-Digests) und erzeugt JSON- + Markdown-Berichte |
+| `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) direkt aus `package.json` und `package-lock.json` (aktuell **41 Runtime-/Optional-Komponenten** inkl. vollständigem transitivem Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.19.2`, SHA-512-Integrity-Hashes sowie `SOURCE_DATE_EPOCH`-Unterstützung) |
+| `npm run sbom:validate` | [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | Validiert `artifacts/sbom.cdx.json` und `artifacts/sbom.spdx.json` **vollständig offline** gegen die SHA-256-gepinnten offiziellen Schemas in `schemas/` (optional `--remote` für Hash-geprüften Online-Abgleich) |
+| `node scripts/test-archive.mjs` | [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) | Führt IndexedDB-v1→v2-Migrations-, Paginierungs-, Integritäts- und Löschtests in Headless Chromium gegen das kompilierte `dist/sessionEvidenceStore.js` aus |
+
+### 7.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
+
+Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) und **Commit-SHA-gepinnten GitHub Actions**. Bei jedem Push und Pull Request laufen vier koordinierte CI-Jobs:
+
+1. **`verify` (Multi-OS-/Multi-Node-Matrix):** `ubuntu-latest` (Node 22.18 & 26) und `windows-latest` (Node 24) führen `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` (inkl. JUnit-XML-Upload) sowie `npm run test:consumer` aus.
+2. **`supply-chain-audit` (`ubuntu-latest`, Node 22.18):**
+   - `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
+   - `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über publizierte Dateien, `.tar` und `.tgz`)
+   - Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c` & `sha512sum -c` über `SHA256SUMS.txt`, `SHA512SUMS.txt`, `TARBALL-SHA256SUMS.txt` und `TARBALL-SHA512SUMS.txt`
+   - `npm run test:coverage` (Durchsetzung aller 17 Per-File-Branch-Coverage-Gates)
+   - `node scripts/test-archive.mjs` (IndexedDB-v1→v2-Migration, Paginierung & Integrität in Headless Chromium gegen kompiliertes `dist/`)
+   - Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Offline-Schema-Validierung mit `npm run sbom:validate`
+   - `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
+   - Upload aller Audit-Artefakte (`sbom.cdx.json`, `sbom.spdx.json`, `SHA*SUMS.txt`, `TARBALL-SHA*SUMS.txt`, `build-manifest.json`, `*.tgz`) als `audit-supply-chain-artifacts`
+3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 22.18, `TZ=UTC`):** Führt unabhängige Zwei-Pass-Builds (`npm run verify:reproducible`) auf allen drei Betriebssystemen aus und lädt Manifest und Prüfsummen pro OS hoch.
+4. **`reproducible-build-compare`:** Lädt die Linux-, Windows- und macOS-Manifeste herunter, prüft Byte-Identität von `SHA256SUMS.txt`/`SHA512SUMS.txt` via `cmp -s`, führt `scripts/compare-cross-os-builds.mjs --out-dir artifacts/cross-os-report --github-summary` aus und lädt `cross-os-reproducibility-report` hoch.
+
+Zusätzlich überwacht [`.github/workflows/nightly.yml`](../.github/workflows/nightly.yml) täglich die volle Matrix, Floating-Dependencies (`npm install --no-package-lock`) sowie `npm audit` (Produktions- und Entwicklungsabhängigkeiten).
+
+### 7.3 Schritt-für-Schritt-Prüfablauf für Auditoren (PTB / CRA / NIS2)
+
+Ein externer Prüfer kann einen Release-Stand auf einer sauberen Maschine (vollständig offline nach einmaligem `npm ci`) wie folgt unabhängig nachprüfen:
+
+```bash
+# 1. Exakten Git-Commit auschecken und Integrität prüfen
+git checkout <release-tag-or-commit>
+git status
+
+# 2. Gepinnte Abhängigkeiten exakt gemäß package-lock.json installieren
+npm ci
+
+# 3. Vollständige Verifikation (Typprüfung, ESLint --max-warnings=0, Build, Vitest-Suite inkl. Security-Audit auf src/ & dist/)
+npm run verify
+
+# 4. Alle 17 Per-File-Branch-Coverage-Gates & gepackten Tarball-Consumer prüfen
+npm run test:coverage
+npm run test:consumer
+
+# 5. Zwei-Pass-Reproduzierbarkeit prüfen und SHA-256/SHA-512-Prüfsummen inkl. .tar/.tgz erzeugen
+npm run verify:reproducible
+
+# 6. Prüfsummen mit Systemwerkzeugen gegenprüfen
+sha256sum -c artifacts/SHA256SUMS.txt
+sha512sum -c artifacts/SHA512SUMS.txt
+sha256sum -c artifacts/TARBALL-SHA256SUMS.txt
+sha512sum -c artifacts/TARBALL-SHA512SUMS.txt
+
+# 7. Deterministische SBOMs (CycloneDX 1.6 & SPDX 2.3) erzeugen und offline gegen SHA-256-gepinnte Schemas validieren
+SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom
+npm run sbom:validate
+```
+
+Die resultierenden SHA-512-Werte von `dist/index.js`, `dist/measurementDetailsRenderer.js`, `dist/domHelpers.js`, `dist/sessionUIState.js` sowie dem gepackten `.tgz`-Tarball können direkt gegen die im Release-Protokoll bzw. in der Baumusterprüfbescheinigung dokumentierten Hashes abgeglichen werden.
+
+---
+
+## 8. Software-Identifikation, PTB-Freeze & Änderungsklassifizierung
+
+### 8.1 Änderungsklassifizierung (WELMEC 7.2 / PTB-Freeze)
+
+Da die kryptografischen Prüfsummen einer zugelassenen Transparenzsoftware — einschließlich der eichrechtlich relevanten Anzeigeschicht (Schicht A) — Bestandteil der eichrechtlichen Dokumentation sind, erfolgen **keine stillen automatischen Updates**. Jede Änderung wird anhand der Schichtenklassifizierung (Abschnitt 2.2) eindeutig bewertet:
+
+| Änderungsart | Betroffene Pfade | Eichrechtliche Auswirkung | Erforderliche Maßnahme |
+|---|---|---|---|
+| **Typ 1 — Eichrechtlich relevante Anzeige / Trennung** | Quelldateien in **Schicht A** (`src/measurementDetailsRenderer.ts`, `src/domHelpers.ts`, `src/sessionUIState.ts`, `src/index.ts`, `scripts/sync-core-assets.mjs`) sowie Änderungen der gepinnten `@open-charging-cloud/chargy-core`-Version | Verändert die eichrechtlich relevante Präsentations- bzw. Trennungsschicht und damit die SHA-512-Prüfsumme der eingefrorenen Schicht-A-Artefakte | Neue eindeutig versionierte Freigabe, aktualisierte `SHA512SUMS.txt` + SBOM, Änderungsbewertung / Nachtragsanzeige bei der zuständigen Benannten Stelle (PTB) vor Einsatz in zertifizierter Transparenzsoftware |
+| **Typ 2 — Transport-, Convenience-, Trust-UI- oder Sicherheits-Härtung** | **Schicht B** (`src/liveLinkTrust.ts`, `src/poiTransport.ts`, `src/poiURLs.ts`, `src/browserFiles.ts`, `src/securityFingerprint*.ts`, `src/trustedPublicKeys.ts`, `src/roamingNetworks.ts`) oder **Schicht C** (WWCP-POI / Live-Transparenz / Archiv / Preisbindung) | Verändert **nicht** die eichrechtliche Messwert-Anzeige oder Softwaretrennung (Schicht-A-Dateihashes bleiben unverändert!), ändert jedoch die Gesamtpaket-Prüfsumme | Neue versionierte Freigabe mit vollständigem `git diff`-Nachweis (unveränderte Schicht-A-Dateien nachweisbar via `git diff <old-tag>..<new-tag> -- src/measurementDetailsRenderer.ts src/domHelpers.ts src/sessionUIState.ts`), aktualisierte SBOM & `SHA512SUMS.txt` |
+| **Typ 3 — Nicht-Laufzeit-Änderung** | `tests/**`, `scripts/**`, `schemas/**`, `.github/**`, `documentation/**` | Keine Änderung an `dist/*.js` oder `dist/*.d.ts` (identische Modul-Hashes; `documentation/AUDIT*.md` ändert nur die Doku-Einträge im Tarball) | Verifizierbar durch unveränderte SHA-512-Hashes aller `dist/*.js`-Dateien |
+
+### 8.2 Koordinierte Schwachstellenbehandlung
+- **Meldeweg:** Ausschließlich vertraulich über GitHub Private Vulnerability Reporting oder PGP-verschlüsselt an `info@graphdefined.com` (Key ID `0xC6CBE6A4`, Fingerprint `3CD0 09F4 0008 616A 91D0 7646 2DD3 B48B C6CB E6A4`, Details siehe [`SECURITY.md`](../SECURITY.md)).
+- **Transparenz gegenüber Betreibern:** Sicherheitskorrekturen erscheinen als klar versionierte Releases mit dokumentiertem `git diff`, SBOM-Diff und aktualisierten Prüfsummen — unter ausdrücklicher Berücksichtigung eichrechtlicher Re-Zertifizierungszyklen.
+
+---
+
+## 9. Transparente Offenlegung: Bekannte Einschränkungen & Abgrenzungen
+
+Für eine objektive Audit-Bewertung werden bekannte Abgrenzungen, offene Ausbaupunkte und bewusste Nicht-Ziele explizit dokumentiert:
+
+| Punkt | Aktueller Stand | Bewertung & Begründung |
+|---|---|---|
+| **Browser-/IndexedDB-UI-Orchestrierung in Schicht C (Experimental / WWCP-POI)** | Alle Schicht-A-Module (3/3), alle Schicht-B-Module (8/8) sowie die Pure-Logic-Module in Schicht C (`anchorKeyTrust`, `poiConsistencyView`, `sessionMeterKeyView`, `trustAnchorPreview`, `historicalSessionPanel`, `stationProofData`, `sessionPOIData`, `sessionPriceData`, `trustAnchorData`, `pricePublicationData`, `MemoryPOIObservedHistory`, `MemoryWitnessPolicy`) verfügen über direkte Vitest-Unit-Tests & erzwungene Branch-Coverage-Gates; interaktive IndexedDB-/DOM-Orchestrierungs-Panels (`trustManagement`, `trustStore`, `poiTrustContext`, `poiTrustLineage`, `sessionPOIPanel`, `stationProofPanel`, `sessionPricePanel`, `poiWitnessManagement`) werden weiterhin primär über Chromium-Archivtests (`scripts/test-archive.mjs`), Host-App-E2E-Tests und `@open-charging-cloud/wwcp-poi` abgedeckt | Alle betroffenen Orchestrierungs-Panels gehören strikt zu **Schicht C (Experimental)** und berühren weder den eichrechtlichen Kern (`ChargyCore.TS`) noch die eichrechtliche Anzeige (Schicht A). Ein Ausbau von Playwright-Browser-Tests für verbleibende Schicht-C-Panels ist für kommende Releases vorgesehen. |
+| **`savedAt` außerhalb der Content-ID in `SessionEvidenceStore`** | `sessionEvidenceId()` hasht `anchorPolicyId`, `evseId`, `sessionId`, `document` und `policySnapshot` — bewusst nicht `savedAt` | Ermöglicht Content-Adressierung/Deduplizierung identischer Sitzungsevidenz unabhängig vom Archivierungszeitpunkt; die eigentlichen Messzeitpunkte stehen signiert im `document`. Eine lokale Manipulation von `savedAt` beeinflusst daher nur die lokale Anzeigesortierung, nicht die Verifikation. |
+| **Unterschiedliche Klassifikation von `evidence-expired`** | `HistoricalSessionPanel` (historische Nachprüfung) stuft `evidence-expired` als `warning`, `SessionMeterKeyView` (aktuelle Live-Prüfung) als `invalid` ein | Bewusste fachliche Unterscheidung: Bei einer laufenden/aktuellen Prüfung ist abgelaufene Live-Evidenz unzulässig (`invalid`); bei einer historischen Nachprüfung älterer Ladevorgänge bleibt die kryptografische Signaturprüfung der Originalmesswerte relevant und wird als Warnung ausgewiesen. |
+| **Abhängigkeit von der Host-Shell (Schicht 3)** | `ChargyGUI.TS` stellt keine eigene CSP, keinen HTTP-Server und keine Electron-Main-Process-Sandbox bereit | Diese Schutzmaßnahmen gehören architektonisch in Schicht 3 (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`) und sind dort im Rahmen der jeweiligen Produktprüfung nachzuweisen. |
