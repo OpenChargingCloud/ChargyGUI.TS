@@ -10,6 +10,21 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.4.1] - 2026-12-04
+
+### Fixed
+
+- **`dist/core/package.json` named the wrong chargy-core.** The 0.4.0
+  package on npm was built from a checkout whose `node_modules` still held
+  chargy-core 0.20.0. Its `dist/core/package.json` therefore stated 0.20.0,
+  although chargy-gui 0.4.0 depends on and runs 0.21.0. The apps read the
+  core version they display from that file. Every other file of 0.4.0 matches
+  a clean build. 0.4.1 is that clean build.
+- [`scripts/sync-core-assets.mjs`](scripts/sync-core-assets.mjs) now stops the
+  build when the installed chargy-core is not the version `package-lock.json`
+  names, so a stale `node_modules` can no longer produce a package.
+
+
 ## [0.4.0] - 2026-12-04
 
 ### Changed

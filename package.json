@@ -1,6 +1,6 @@
 {
   "name": "@open-charging-cloud/chargy-gui",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
   "type": "module",
   "license": "AGPL-3.0-only",
