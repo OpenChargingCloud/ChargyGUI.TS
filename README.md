@@ -25,8 +25,8 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 
 - `npm run typecheck` – strict TypeScript check (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`)
 - `npm run lint` – strict type-checked ESLint (`--max-warnings=0`)
-- `npm test` – Vitest suite (6 suites / 42 tests including XSS, SSRF, and integrity audit checks)
-- `npm run test:coverage` – run Vitest with `@vitest/coverage-v8` enforcing 17 per-file branch-coverage gates across Layer A, Layer B, and pure-logic Layer C modules
+- `npm test` – Vitest suite (7 suites / 44 tests including XSS, SSRF, CTR-EV, and integrity audit checks)
+- `npm run test:coverage` – run Vitest with `@vitest/coverage-v8` enforcing 20 per-file branch-coverage gates across Layer A, Layer B, and pure-logic Layer C / CTR-EV modules
 - `npm run test:consumer` – pack the real `.tgz`, compile a strict `NodeNext` (`skipLibCheck: false`) TypeScript consumer against all package exports and embedded source maps, and run it
 - `npm run build` – compile ESM + `.d.ts` into `dist/` and sync core JSON assets
 - `npm run verify` – run all core checks (`typecheck`, `lint`, `build`, `test`)

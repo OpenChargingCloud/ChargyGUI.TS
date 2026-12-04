@@ -35,13 +35,16 @@ export default defineConfig({
         "src/trustedPublicKeys.ts":        { branches: 85 },
         "src/securityFingerprint.ts":      { branches: 85 },
 
-        // Layer C — Pure-logic WWCP-POI & historical verification views/loaders
+        // Layer C — Pure-logic WWCP-POI, CTR-EV & historical verification views/loaders
         "src/anchorKeyTrust.ts":           { branches: 95 },
         "src/poiConsistencyView.ts":       { branches: 95 },
         "src/sessionMeterKeyView.ts":      { branches: 90 },
+        "src/evLocalization.ts":           { branches: 85 },
         "src/trustAnchorPreview.ts":       { branches: 75 },
         "src/historicalSessionPanel.ts":   { branches: 75 },
-        "src/stationProofData.ts":         { branches: 75 }
+        "src/stationProofData.ts":         { branches: 75 },
+        "src/evSessionPanel.ts":           { branches: 75 },
+        "src/evVerificationViews.ts":      { branches: 60 }
       }
     }
   }

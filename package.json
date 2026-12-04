@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@open-charging-cloud/chargy-core": "^0.19.2",
+    "@open-charging-cloud/chargy-core": "^0.20.0",
     "@open-charging-cloud/wwcp-poi": "^0.6.0"
   },
   "devDependencies": {

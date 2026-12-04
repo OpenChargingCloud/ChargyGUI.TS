@@ -224,14 +224,21 @@ export function renderDualCTRMergeView(
         (sum, cmp) => sum + cmp.conflictingStationReadings.length,
         0
     );
+    const totalConfirmConflicts = mergeResult.sessionComparisons.reduce(
+        (sum, cmp) => sum + (cmp.confirmationConflicts?.length ?? 0),
+        0
+    );
 
     if (totalOmitted > 0) {
+        const hasProvenOmitted = mergeResult.sessionComparisons.some(
+            cmp => cmp.findings.some(f => f.code === "DUAL_CTR_OMITTED_REJECTION" && f.severity === "error")
+        );
         const alert = doc.createElement("p");
         alert.className = "evDualCTROmittedAlert";
         alert.setAttribute("role", "alert");
-        alert.setAttribute("data-state", "invalid");
+        alert.setAttribute("data-state", hasProvenOmitted ? "invalid" : "warning");
         const ids = mergeResult.sessionComparisons.flatMap(c => c.omittedRejectionIds);
-        alert.textContent = `❌ ${resolveEVLabel("evOmittedRejectionAlert", options)} (${ids.join(", ")})`;
+        alert.textContent = `${hasProvenOmitted ? "❌" : "⚠️"} ${resolveEVLabel("evOmittedRejectionAlert", options)} (${ids.join(", ")})`;
         section.appendChild(alert);
     }
 
@@ -244,7 +251,17 @@ export function renderDualCTRMergeView(
         section.appendChild(alert);
     }
 
-    if (totalOmitted === 0 && totalConflicts === 0 && mergeResult.status === "valid") {
+    if (totalConfirmConflicts > 0) {
+        const alert = doc.createElement("p");
+        alert.className = "evDualCTRConfirmationConflictAlert";
+        alert.setAttribute("role", "alert");
+        alert.setAttribute("data-state", "invalid");
+        const ids = mergeResult.sessionComparisons.flatMap(c => (c.confirmationConflicts ?? []).map(cf => cf.confirmationId));
+        alert.textContent = `❌ ${resolveEVLabel("evConfirmationConflictAlert", options)} (${ids.join(", ")})`;
+        section.appendChild(alert);
+    }
+
+    if (totalOmitted === 0 && totalConflicts === 0 && totalConfirmConflicts === 0 && mergeResult.status === "valid") {
         const ok = doc.createElement("p");
         ok.className = "evDualCTRConsistent";
         ok.setAttribute("data-state", "valid");

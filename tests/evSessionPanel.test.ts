@@ -280,12 +280,28 @@ describe("ChargyGUI CTR-EV verification views and session panel (M3)", () => {
             onOpenMergedCTR: (merged): void => { openedMerged = merged; }
         });
 
-        expect(view.getAttribute("data-state")).toBe("invalid");
+        // Unsigned vehicle rejection is classified as unproven (warning) by ChargyCore 0.20+
+        expect(view.getAttribute("data-state")).toBe("warning");
         expect(view.textContent).toContain("Omitted vehicle rejection detected in station CTR!");
+        expect(view.textContent).toContain("DUAL_CTR_OMITTED_REJECTION_UNPROVEN");
         expect(view.textContent).toContain("urn:ev-confirm:omitted:<script>alert(1)</script>");
         // Ensure zero <script> or <img> elements were ever injected into DOM
         expect(view.getElementsByTagName("script").length).toBe(0);
         expect(view.getElementsByTagName("img").length).toBe(0);
+
+        // Authorized/proven omitted rejection renders as invalid
+        const provenResult = {
+            ...mergeResult,
+            status: "invalid" as const,
+            sessionComparisons: mergeResult.sessionComparisons.map(cmp => ({
+                ...cmp,
+                status:   "invalid" as const,
+                findings: [{ code: "DUAL_CTR_OMITTED_REJECTION", severity: "error" as const, details: "Proven omitted rejection" }]
+            }))
+        };
+        const provenView = renderDualCTRMergeView(provenResult, doc, { language: "en" });
+        expect(provenView.getAttribute("data-state")).toBe("invalid");
+        expect(provenView.textContent).toContain("❌ Omitted vehicle rejection detected in station CTR!");
 
         const btn = view.getElementsByTagName("button")[0];
         expect(btn).toBeDefined();
@@ -295,6 +311,48 @@ describe("ChargyGUI CTR-EV verification views and session panel (M3)", () => {
 
         expect(resolveI18NString({ en: "English", de: "Deutsch" }, "de-AT")).toBe("Deutsch");
         expect(resolveI18NString({ en: "English" }, "fr")).toBe("English");
+        expect(resolveI18NString(undefined, "en")).toBeUndefined();
+        expect(resolveI18NString("Plain text", "de")).toBe("Plain text");
+        expect(resolveI18NString({ "de-de": "Genau" }, "de-DE")).toBe("Genau");
+        expect(resolveI18NString({ fr: "Bonjour" }, "de")).toBe("Bonjour");
+        expect(resolveI18NString({ en: "" }, "en")).toBeUndefined();
+
+        // Consistent dual-CTR merge renders green consistency notice (DE fallback)
+        const consistentView = renderDualCTRMergeView(
+            { ...mergeResult, status: "valid", sessionComparisons: [] },
+            doc,
+            { language: "de", localize: key => (key === "evDualCTRTitle" ? "Custom Title" : key) }
+        );
+        expect(consistentView.getAttribute("data-state")).toBe("valid");
+        expect(consistentView.textContent).toContain("Custom Title");
+        expect(consistentView.textContent).toContain("Stations-CTR und Fahrzeug-CTR sind konsistent.");
+
+        // Station reading conflict & confirmation conflict alerts
+        const conflictView = renderDualCTRMergeView(
+            {
+                ...mergeResult,
+                status: "invalid",
+                sessionComparisons: [{
+                    sessionId:                  "urn:session:dual-gui",
+                    matchedInBoth:              true,
+                    status:                     "invalid",
+                    omittedConfirmationIds:     [],
+                    omittedRejectionIds:        [],
+                    conflictingStationReadings: [{ readingId: "r-1" } as never],
+                    confirmationConflicts:      [{ confirmationId: "urn:ev-confirm:dup", station: [], vehicle: [] }],
+                    findings:                   [
+                        { code: "DUAL_CTR_STATION_READING_CONFLICT", severity: "error", details: "reading mismatch" },
+                        { code: "DUAL_CTR_CONFIRMATION_CONFLICT", severity: "error", details: "confirmation mismatch" }
+                    ]
+                }]
+            },
+            doc,
+            { language: "en" }
+        );
+        expect(conflictView.getAttribute("data-state")).toBe("invalid");
+        expect(conflictView.textContent).toContain("Station meter reading conflict detected");
+        expect(conflictView.textContent).toContain("Conflicting or duplicated vehicle confirmation detected");
+        expect(conflictView.textContent).toContain("urn:ev-confirm:dup");
 
     });
 
