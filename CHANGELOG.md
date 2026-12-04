@@ -10,6 +10,51 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.3.0] - 2026-12-04
+
+### Added
+
+- **CTR-EV Vehicle Verification Views & Dual-Custody CTR Merge UI (M3):**
+  - [`src/evLocalization.ts`](src/evLocalization.ts): `resolveEVLabel()` with
+    built-in EN/DE fallbacks and `resolveI18NString()` for localized CTR-EV
+    descriptions.
+  - [`src/evVerificationViews.ts`](src/evVerificationViews.ts): XSS-free
+    metrological renderers for EV measurement series (uncertainties, uptime,
+    hash-chain & countersignature badges, calibrated vs. unverified sensor
+    notices, `independentOfEVSE = false` alert), clock comparison time series
+    and mid-session clock-step alerts, signed EV confirmations (`accepted`,
+    `rejected`, `acknowledged`), scheduled signed meter reading requests,
+    station vs. vehicle V2G energy reconciliation, and Control Pilot events.
+  - [`src/evSessionPanel.ts`](src/evSessionPanel.ts): drop-in `EVSessionPanel`,
+    `renderEVSessionSummaryBadge()`, and `renderDualCTRMergeView()` surfacing
+    proven (`invalid`) vs. unproven (`warning`) omitted vehicle rejections
+    (`DUAL_CTR_OMITTED_REJECTION` / `DUAL_CTR_OMITTED_REJECTION_UNPROVEN`),
+    station meter reading conflicts (`DUAL_CTR_STATION_READING_CONFLICT`), and
+    confirmation conflicts (`DUAL_CTR_CONFIRMATION_CONFLICT`), while staying
+    completely empty for station-only CTRs.
+  - [`tests/evSessionPanel.test.ts`](tests/evSessionPanel.test.ts): DOM-safe
+    Vitest suite (including XSS neutralization checks) and 3 new CTR-EV
+    branch-coverage gates in `vitest.config.ts` (**20 per-file gates total**).
+- **Packed-consumer CTR-EV verification:** `scripts/test-packed-consumer.mjs`
+  now also exercises `EVSessionPanel`, `renderDualCTRMergeView`,
+  `resolveI18NString`, and `reconcileDualCTRs` against the real packed `.tgz`.
+
+### Changed
+
+- Upgrade `@open-charging-cloud/chargy-core` to `^0.20.0` (CTR-EV verification,
+  mCBOR/COSE, deduplicating `@vanaheimr/cose` to `0.15.0`) and
+  `@open-charging-cloud/wwcp-poi` to `^0.6.0`.
+- Upgrade `scripts/generate-sbom.mjs` to root-graph dependency resolution
+  (`resolveLockPackagePath`, `--out-dir`) matching `ChargyCore.TS@0.20.0` so
+  optional runtime dependencies are never dropped when also referenced by dev
+  tooling.
+- Increase `reproducible-build-matrix` timeout in `.github/workflows/ci.yml`
+  from 15 to 30 minutes to absorb GitHub macOS arm64 runner queue times.
+- Synchronize `SECURITY.md` (`0.3.x` supported), `documentation/AUDIT.md`, and
+  `documentation/AUDIT.de.md` (all 43/43 `src/*.ts` modules, 20 coverage gates,
+  183 packed files).
+
+
 ## [0.2.1] - 2026-12-01
 
 ### Added
@@ -240,7 +285,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.0...v0.1.1
