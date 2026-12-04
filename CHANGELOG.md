@@ -10,6 +10,30 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.4.0] - 2026-12-04
+
+### Changed
+
+- **BREAKING — `@open-charging-cloud/chargy-core@^0.21.0`** (re-exported via
+  [`src/index.ts`](src/index.ts)). In a verified record, the links to parents
+  and verifiers are no longer enumerable properties. That covers
+  `chargingSession.ctr` and `.method`, `measurement.chargingSession`,
+  `measurementValue.measurement` and `.method`, and the meter, EVSE and
+  charging-station back-links. They read and write as before, but
+  `JSON.stringify`, object spread and `Object.keys` no longer see them.
+  A copy made with `{ ...value }` that is handed to `BuildMeasurementDetails()`
+  must carry `measurement: value.measurement` explicitly. Nothing in
+  chargy-gui itself copies records that way.
+
+### Fixed
+
+- Through chargy-core 0.21.0:
+  - SVG QR codes with only a `viewBox` are read in every browser.
+  - `<values xmlns="">` (SAFE) verifies in Firefox, as it does elsewhere.
+  - A verified record no longer serialises to hundreds of megabytes: KEBA,
+    with 285 readings, went from 238 MB to 771 KB.
+
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
