@@ -10,6 +10,20 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.4.2] - 2026-12-05
+
+### Security
+
+- **chargy-core 0.21.1** (`^0.21.1`, re-exported). A charge transparency record
+  read as JSON no longer brings its own verification results along. Before,
+  a CTR JSON with an OCMF session whose readings claimed
+  `"result": { "status": "ValidSignature" }` — with no signature, no key and
+  no OCMF document — was shown as a valid session; it is now `Unvalidated`.
+  Readings nothing verified, such as the station readings of a CTR-EV
+  record whose session names no signature format, no longer show a stored
+  result either. chargy-gui itself is unchanged.
+
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed

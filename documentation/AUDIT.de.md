@@ -13,11 +13,11 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.4.1` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.4.2` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.21.0` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.6.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.21.1` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.6.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### 1.1 Abgrenzung der Regelwerke & Prüfstellen
@@ -244,7 +244,7 @@ Alle asymmetrischen Signaturprüfungen, ASN.1-DER-/COSE-/CBOR-Dekodierungen und 
 
 | Abhängigkeit | Kryptografischer Verantwortungsbereich | Referenziertes Detail-Inventar |
 |---|---|---|
-| **`@open-charging-cloud/chargy-core@^0.21.0`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
+| **`@open-charging-cloud/chargy-core@^0.21.1`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
 | **`@open-charging-cloud/wwcp-poi@^0.6.0`** (Single-Instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), nutzt `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verifikation von WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle-Inklusionsbeweisen, PriceStatements, Witness-Publication-Receipts, Trust-Transitions & `observedVersionsChecksum` | Paket `@open-charging-cloud/wwcp-poi@0.6.0` (`@noble/hashes`, `@vanaheimr/cose@0.15.0`, `@vanaheimr/metrological-cbor@0.12.0`) |
 
 ### 6.3 Bewusste Einschränkungen, Architektur-Invarianten & Fail-Closed-Entscheidungen
