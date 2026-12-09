@@ -10,6 +10,37 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.7.1] - 2026-12-09
+
+### Security
+
+- **chargy-core 0.22.2** (`^0.22.1` → `^0.22.2`, re-exported through
+  [`src/index.ts`](src/index.ts)). A forged charge transparency record read as
+  JSON could show a changed meter value as validly signed: the EDL40 and PCDF
+  verifiers took the `validationStatus` the document carries in the record as
+  the reading's result, and a BSM reading's displayed value was not compared
+  with the signed RCR. Both now verify the document's `raw` signed data again
+  and require the reading shown to be one that document signs; a reading that
+  does not match is `InvalidMeasurement` or `InvalidSignature`, a document
+  without `raw` is `Unvalidated`. OCMF sessions read as CTR JSON, which were
+  silently `Unvalidated` since core 0.21.1, are verified again from the
+  original document of each reading, and every reading shows the pagination
+  counter of the document that signs it. This continues what 0.4.2 began:
+  nothing a record states about its own verification is taken over.
+- The supported-version floor is raised to `^0.22.2`, because core supports
+  only 0.22.2 and later for security updates and will not backport. `^0.22.1`
+  did resolve to 0.22.2 for a fresh installation, but still admitted the
+  affected 0.22.1 — an application with a lockfile written earlier kept it.
+- [`SECURITY.md`](SECURITY.md) now states `>= 0.7.1` as supported, with the
+  reason, and no longer the long-stale `0.4.x`. Since
+  [`src/index.ts`](src/index.ts) re-exports the verification core, the floor
+  of chargy-gui decides which core an application verifies with.
+
+chargy-gui's own source is unchanged: the declarations of 0.22.2 only add
+(`sameDecimalValue` and two private methods), and nothing in `src/` reads a
+verification status of its own.
+
+
 ## [0.7.0] - 2026-12-09
 
 ### Added
@@ -494,7 +525,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.2...v0.5.0

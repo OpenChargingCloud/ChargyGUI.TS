@@ -6,12 +6,20 @@ The following document gives you an overview of the security policy of the Charg
 
 The following versions are actively supported for security updates:
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.4.x   | :white_check_mark: |
-| 0.3.x   | :x:                |
-| 0.2.x   | :x:                |
-| 0.1.x   | :x:                |
+| Version  | Supported          |
+| -------- | ------------------ |
+| >= 0.7.1 | :white_check_mark: |
+| < 0.7.1  | :x:                |
+
+Versions before 0.7.1 allow `@open-charging-cloud/chargy-core` 0.22.1 and
+earlier, whose verification of a charge transparency record read as JSON takes
+the verification status an EDL40 or PCDF document carries at face value and
+does not compare a BSM reading's displayed value with its signed RCR. A forged
+record can therefore show a changed meter value as validly signed. Because
+[`src/index.ts`](src/index.ts) re-exports the verification core, an
+application that verifies through ChargyGUI is affected by this as well. 0.7.1
+raises the floor to `^0.22.2`; see the
+[ChargyCore security policy](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/master/SECURITY.md).
 
 ## Reporting a Vulnerability
 

@@ -13,11 +13,11 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.7.0` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.7.1` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.22.1` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.7.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.22.2` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.7.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### 1.1 Abgrenzung der Regelwerke & Prüfstellen
@@ -244,7 +244,7 @@ Alle asymmetrischen Signaturprüfungen, ASN.1-DER-/COSE-/CBOR-Dekodierungen und 
 
 | Abhängigkeit | Kryptografischer Verantwortungsbereich | Referenziertes Detail-Inventar |
 |---|---|---|
-| **`@open-charging-cloud/chargy-core@^0.22.1`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
+| **`@open-charging-cloud/chargy-core@^0.22.2`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
 | **`@open-charging-cloud/wwcp-poi@^0.7.0`** (Single-Instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), nutzt `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verifikation von WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle-Inklusionsbeweisen, PriceStatements, Witness-Publication-Receipts, Trust-Transitions, `observedVersionsChecksum`, X.509-Zertifikatsketten von Messschlüsseln, Checkpoint-Evidence-Records & Epoch-Recovery | Paket `@open-charging-cloud/wwcp-poi@0.7.0` (`@noble/hashes`, `@vanaheimr/cose@0.16.1`, `@vanaheimr/metrological-cbor@0.12.0`) |
 
 ### 6.3 Bewusste Einschränkungen, Architektur-Invarianten & Fail-Closed-Entscheidungen
@@ -274,7 +274,7 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 | `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 183 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
 | `npm run verify:cross-os` | [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs) | Vergleicht `build-manifest.json`-Ausgaben über Linux, Windows und macOS (publizierte Dateien, unkomprimiertes `.tar` und `.tgz`-Digests) und erzeugt JSON- + Markdown-Berichte |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
-| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) per Root-Graph-Traversierung aus `package.json` und `package-lock.json` (mit `--out-dir` & `SOURCE_DATE_EPOCH`, SHA-512-Integrity-Hashes sowie vollständigem transitivem Runtime-/Optional-Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.22.1` und `@open-charging-cloud/wwcp-poi@0.7.0`) |
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) per Root-Graph-Traversierung aus `package.json` und `package-lock.json` (mit `--out-dir` & `SOURCE_DATE_EPOCH`, SHA-512-Integrity-Hashes sowie vollständigem transitivem Runtime-/Optional-Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.22.2` und `@open-charging-cloud/wwcp-poi@0.7.0`) |
 | `npm run sbom:validate` | [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | Validiert `artifacts/sbom.cdx.json` und `artifacts/sbom.spdx.json` **vollständig offline** gegen die SHA-256-gepinnten offiziellen Schemas in `schemas/` (optional `--remote` für Hash-geprüften Online-Abgleich) |
 | `node scripts/test-archive.mjs` | [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) | Führt IndexedDB-v1→v2-Migrations-, Paginierungs-, Integritäts- und Löschtests in Headless Chromium gegen das kompilierte `dist/sessionEvidenceStore.js` aus |
 

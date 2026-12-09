@@ -1,6 +1,6 @@
 {
   "name": "@open-charging-cloud/chargy-gui",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -59,7 +59,7 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
-    "@open-charging-cloud/chargy-core": "^0.22.1",
+    "@open-charging-cloud/chargy-core": "^0.22.2",
     "@open-charging-cloud/wwcp-poi": "^0.7.0"
   },
   "devDependencies": {
