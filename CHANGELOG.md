@@ -10,6 +10,91 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.6.0] - 2026-12-09
+
+### Changed
+
+- **BREAKING (via `@open-charging-cloud/wwcp-poi` 0.7.0, `^0.7.0`, re-exported
+  through [`src/wwcpPoi.ts`](src/wwcpPoi.ts)) — a verified measurement key
+  names its certificate trust and its source.** `MeasurementPublicKey` now
+  carries `certificateChain` and `certificateThumbprints`, and optionally
+  `certificateNotBefore`/`certificateNotAfter`;
+  `VerifiedMeterKeyBinding` and `HistoricalMeterKeyBinding` carry
+  `meterSource` (`'evse-meter'`, `'station-meter'`, `'charging-station'`),
+  `signatureMethods` and `certificateTrust` (`'none'`, `'chain-verified'`,
+  `'ca-anchored'`). All of them are required. An application that builds such
+  an object itself — a test fixture, a mock verifier, a stored binding read
+  back as a typed object — must supply them. Bindings of the same meter and
+  the same key from different sources are different identities now.
+  `verifyMeterKey` and `verifyHistoricalMeterEvidence` additionally accept
+  `meterSource`, `signatureMethod`, `trustedCertificates`,
+  `requireCertificateChain` and `acceptedCertificateAlgorithms`; all are
+  optional, and chargy-gui passes none of them, so X.509 chains of
+  measurement keys are parsed but no chain is required.
+- **BREAKING (via wwcp-poi 0.7.0) —
+  `SessionPriceVerification.customerConsent` is a `CustomerConsentStatus`**,
+  no longer always the literal `'not-proven'`. chargy-gui neither reads nor
+  renders it; an application that narrowed on the literal must widen.
+- **BREAKING (via wwcp-poi 0.7.0) — commits, epochs and attestations are read
+  as WWCP_POI3 writes them.** A commit signature may name the change set
+  signatures it covers (`commitSignature/v2`); an epoch's profiles, the link
+  to the epoch before and the counting of evidence-record signatures follow
+  `SPECIFICATION.md` 5.4, 11.3 and 14.13 as written. Material that wwcp-poi
+  0.6.0 accepted can therefore be refused, a history takes branches it
+  refused before, and the wording of many refusals changed. An application
+  that asserts on refusal texts, or that keeps verified POI material from
+  0.6.0 in its own store, has to re-verify it. chargy-gui stores no trust
+  verdicts (`POIObservedHistoryStore` keeps observations, not verdicts) and
+  asserts on no refusal text.
+- **New verification surface of wwcp-poi 0.7.0** reaches applications through
+  the single-instance re-export: branching histories with a quorum head
+  (`selectCanonicalHead`), charging tariff offer proofs, session cost
+  calculation, customer consent, QI-Digital bundles, status statements, trust
+  lists, absence proofs, archive redaction, checkpoint evidence records and
+  epoch recovery. chargy-gui itself renders none of them yet.
+- `@open-charging-cloud/chargy-core` `^0.22.0` → `^0.22.1`. A dependency
+  patch only: core takes `@vanaheimr/cose` 0.16.1 instead of 0.15.1, which
+  verifies Ed25519 strictly by RFC 8032 rather than by ZIP-215 — but core
+  imports only structural and key helpers from cose (`CoseSign1`, `CoseKey`,
+  `DerReader`, `isOnCurve`, `oidOfCurve`, the `KEY_TYPE_*` constants) and
+  verifies EdDSA itself, already by RFC 8032. Neither core build calls
+  `eddsaVerify`.
+- **Ed25519 of the POI path is verified strictly by RFC 8032 now.** wwcp-poi
+  is the dependency that calls cose's `eddsaVerify` and `mldsaVerify` — for
+  trust anchors, key statements, charging station proofs, checkpoints, price
+  statements and trust transitions — and 0.7.0 takes cose `^0.16.1`, so these
+  no longer verify by ZIP-215. A signature an RFC 8032 signer made still
+  verifies; a non-canonical one no longer does.
+- Every shared cryptographic package is installed exactly once again:
+  `@vanaheimr/cose` 0.16.1, `@noble/curves` 2.5.0, `@noble/hashes` 2.5.0 and
+  `@noble/post-quantum` 0.8.0, with no nested duplicates. Between
+  chargy-core 0.22.1 and wwcp-poi 0.7.0, cose was briefly installed twice
+  (0.16.1 under chargy-core, 0.15.1 for wwcp-poi), which also affects an
+  installation of chargy-gui 0.5.0, whose `^0.22.0` resolves to
+  chargy-core 0.22.1.
+- `chargy-gui`'s own source is unchanged; its typecheck, lint, test suite,
+  archive migration test in Chromium, both SBOM schemas and the two-pass
+  reproducible build all pass against chargy-core 0.22.1 and wwcp-poi 0.7.0.
+
+### Fixed
+
+- Two test fixtures ([`tests/historicalSessionPanel.test.ts`](tests/historicalSessionPanel.test.ts),
+  [`tests/layerBCModules.test.ts`](tests/layerBCModules.test.ts)) build a meter
+  key binding by hand and now supply the fields wwcp-poi 0.7.0 requires
+  (`meterSource: 'evse-meter'`, `signatureMethods: ['ECDSA-secp256r1']`,
+  `certificateTrust: 'none'`, `certificateChain: []`,
+  `certificateThumbprints: []`).
+
+### Known limitations
+
+- [`src/sessionMeterKeyView.ts`](src/sessionMeterKeyView.ts) does not display
+  `certificateTrust` or `meterSource` yet, so the view does not yet say
+  whether the X.509 certificate chain of a measurement key was verified
+  (`'chain-verified'`, `'ca-anchored'`) or absent (`'none'`), nor which meter
+  a key belongs to. The values are verified by wwcp-poi and present on every
+  binding; only the presentation is missing.
+
+
 ## [0.5.0] - 2026-12-09
 
 ### Changed
@@ -368,7 +453,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.0...v0.4.1

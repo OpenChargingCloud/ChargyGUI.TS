@@ -10,7 +10,10 @@ function makeBinding(): HistoricalSessionCheck['evidence']['bindings'][number] {
         chargingStationId: 'CS-1',
         meterId: 'M-1',
         meterSerialNumber: 'SN-1',
-        key: { id: sampleFingerprint, idScheme: 'sha256-spki', canonicalId: sampleFingerprint, value: '04aa', encodings: [], algorithm: 'ECDSA-secp256r1', sourceFormat: 'spki-der' },
+        meterSource: 'evse-meter',
+        signatureMethods: ['ECDSA-secp256r1'],
+        certificateTrust: 'none',
+        key: { id: sampleFingerprint, idScheme: 'sha256-spki', canonicalId: sampleFingerprint, value: '04aa', encodings: [], algorithm: 'ECDSA-secp256r1', sourceFormat: 'spki-der', certificateChain: [], certificateThumbprints: [] },
         evidence: {
             verifiedAt: 1700000000000,
             validUntil: 1800000000000,
