@@ -9,6 +9,44 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+### Added
+
+- **The source of a measurement key and the trust of its certificate chain are
+  shown** ([`src/meterKeyProvenance.ts`](src/meterKeyProvenance.ts),
+  `renderMeterKeyProvenance`, `meterSourceLabelKeys`,
+  `certificateTrustLabelKeys`), in the key details of
+  [`src/sessionMeterKeyView.ts`](src/sessionMeterKeyView.ts) and per binding in
+  [`src/historicalSessionPanel.ts`](src/historicalSessionPanel.ts). This closes
+  the known limitation of 0.6.0: the views now say which meter a key belongs to
+  (`meterSource`) and how far its X.509 chain was trusted
+  (`certificateTrust`), and where a chain exists, its length, its validity
+  window and every certificate thumbprint. The rendered section carries
+  `data-meter-source` and `data-certificate-trust`, each row the same, so a
+  host application can style the states without parsing text.
+- Ten localization keys a host application supplies: `poiMeterSource`,
+  `poiMeterSourceEVSEMeter`, `poiMeterSourceStationMeter`,
+  `poiMeterSourceChargingStation`, `poiMeterCertificateTrust`,
+  `poiMeterCertificateTrustNone`, `poiMeterCertificateTrustChainVerified`,
+  `poiMeterCertificateTrustCAAnchored`, `poiMeterCertificateChain` and
+  `poiMeterCertificateValidity`. An unlocalized key falls back to its own
+  identifier, as every other key does, so a host that has not added them yet
+  keeps working.
+- A branch-coverage gate of 100% for `src/meterKeyProvenance.ts`
+  ([`vitest.config.ts`](vitest.config.ts)), with
+  [`tests/layerBCModules.test.ts`](tests/layerBCModules.test.ts) covering every
+  key source, every certificate trust state, a verified chain with two
+  thumbprints and a validity window open at either end.
+
+### Changed
+
+- `certificateTrust: 'none'` is stated as a fact, not as a warning, and does
+  not change the state of the view. chargy-gui asks wwcp-poi for no
+  certificate chain (`requireCertificateChain` is not passed), so a key
+  without one is the normal case and no verdict of the GUI's own is invented.
+  `meterSourceLabelKeys` and `certificateTrustLabelKeys` are exhaustive
+  `Record`s: a source or a trust state added by a later wwcp-poi fails the
+  build here instead of reaching a view as a raw identifier.
+
 
 ## [0.6.0] - 2026-12-09
 

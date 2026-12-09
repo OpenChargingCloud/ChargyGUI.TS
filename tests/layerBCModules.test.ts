@@ -16,6 +16,7 @@ import {
     browserFileNameFromNameAndType,
     browserFileTypeFromName,
     browserFileTypeFromNameOrData,
+    certificateTrustLabelKeys,
     downloadTrustAnchorData,
     evidenceForSession,
     exportSessionPOIEvidence,
@@ -27,10 +28,12 @@ import {
     loadStationProof,
     MemoryPOIObservedHistory,
     MemoryWitnessPolicy,
+    meterSourceLabelKeys,
     normalizeDroppedSVGImageData,
     parseTrustAnchorData,
     parseTrustAnchorInput,
     readSessionPOIEvidence,
+    renderMeterKeyProvenance,
     renderPOIConsistency,
     renderSessionMeterKey,
     renderTrustAnchorPreview,
@@ -523,6 +526,55 @@ describe("Layer B & C pure-logic modules", () => {
         expect(liveEVSEId({ EVSE: { "@id": "DE*POI*E1*1" } })).toBe("DE*POI*E1*1");
     });
 
+    test("meterKeyProvenance states the source and the certificate trust of a measurement key", () => {
+        withTestDocument(doc => {
+            const bare = { certificateChain: [], certificateThumbprints: [] };
+
+            // Every source and every trust value has its own localization key; none reaches a view raw.
+            for (const meterSource of ["evse-meter", "station-meter", "charging-station"] as const)
+                for (const certificateTrust of ["none", "chain-verified", "ca-anchored"] as const) {
+                    const rows = renderMeterKeyProvenance({ meterSource, certificateTrust, key: bare }, key => key, "en");
+                    expect(rows).toHaveLength(2);
+                    expect(rows[0]?.textContent).toBe(`poiMeterSource: ${meterSourceLabelKeys[meterSource]}`);
+                    expect(rows[0]?.getAttribute("data-meter-source")).toBe(meterSource);
+                    expect(rows[1]?.textContent).toBe(`poiMeterCertificateTrust: ${certificateTrustLabelKeys[certificateTrust]}`);
+                    expect(rows[1]?.getAttribute("data-certificate-trust")).toBe(certificateTrust);
+                }
+
+            // A verified chain states its length, its validity window and every thumbprint.
+            const anchored = renderMeterKeyProvenance({
+                meterSource:      "station-meter",
+                certificateTrust: "ca-anchored",
+                key: {
+                    certificateChain:       ["cert-1", "cert-2"],
+                    certificateThumbprints: ["aa", "bb"],
+                    certificateNotBefore:   Date.UTC(2026, 0, 1),
+                    certificateNotAfter:    Date.UTC(2027, 0, 1)
+                }
+            }, key => key, "en", doc);
+            expect(anchored).toHaveLength(6);
+            expect(anchored[2]?.textContent).toBe("poiMeterCertificateChain: 2");
+            expect(anchored[3]?.textContent).toContain("poiMeterCertificateValidity: ");
+            expect(anchored[3]?.textContent).toContain("2026");
+            expect(anchored[3]?.textContent).toContain("2027");
+            expect(anchored[4]?.getAttribute("data-certificate-thumbprint")).toBe("aa");
+            expect(anchored[4]?.textContent).toBe("aa");
+            expect(anchored[5]?.getAttribute("data-certificate-thumbprint")).toBe("bb");
+
+            // A half-open validity window is stated as such, from either side.
+            const until = renderMeterKeyProvenance({
+                meterSource: "evse-meter", certificateTrust: "chain-verified",
+                key: { certificateChain: ["cert-1"], certificateThumbprints: [], certificateNotAfter: Date.UTC(2027, 0, 1) }
+            }, key => key, "en", doc);
+            expect(until[3]?.textContent).toContain(": … – ");
+            const from = renderMeterKeyProvenance({
+                meterSource: "evse-meter", certificateTrust: "chain-verified",
+                key: { certificateChain: ["cert-1"], certificateThumbprints: [], certificateNotBefore: Date.UTC(2026, 0, 1) }
+            }, key => key, "en", doc);
+            expect(from[3]?.textContent.endsWith(" – …")).toBe(true);
+        });
+    });
+
     test("sessionMeterKeyView and poiConsistencyView render all verification and consistency states", () => {
         const sampleHex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         const binding: VerifiedMeterKeyBinding = {
@@ -555,6 +607,10 @@ describe("Layer B & C pure-logic modules", () => {
             const prepared = renderSessionMeterKey({ binding }, key => key, "en", v => { clicked.push(v); });
             expect(prepared.getAttribute("data-state")).toBe("valid");
             expect(prepared.getAttribute("data-check")).toBe("prepared");
+            expect(prepared.getAttribute("data-meter-source")).toBe("evse-meter");
+            expect(prepared.getAttribute("data-certificate-trust")).toBe("none");
+            expect(prepared.textContent).toContain("poiMeterSourceEVSEMeter");
+            expect(prepared.textContent).toContain("poiMeterCertificateTrustNone");
 
             // Verified start-only with clickable reading button
             const startOnlyResult: IBoundOCMFResult = {

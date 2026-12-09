@@ -27,6 +27,7 @@ export * from "./historicalSessionPanel.js";
 export * from "./liveLinkTrust.js";
 export * from "./livePOISession.js";
 export * from "./measurementDetailsRenderer.js";
+export * from "./meterKeyProvenance.js";
 export * from "./poiConsistencyView.js";
 export * from "./poiObservedHistory.js";
 export * from "./poiTransport.js";

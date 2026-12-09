@@ -3,6 +3,7 @@ import type {VersionComparison} from '@open-charging-cloud/wwcp-poi';
 import type { HistoricalMeterVerification } from '@open-charging-cloud/wwcp-poi';
 import type { IHistoricalOCMFResult, IMeasurementValue } from '@open-charging-cloud/chargy-core';
 import { renderSecurityFingerprint } from './securityFingerprintView.js';
+import { renderMeterKeyProvenance } from './meterKeyProvenance.js';
 import { clearElement } from './domHelpers.js';
 
 export interface HistoricalSessionCheck {
@@ -70,6 +71,8 @@ export class HistoricalSessionPanel {
                 details.appendChild(document.createElement('p')).textContent = `${binding.evseId} · ${binding.meterSerialNumber} · ${binding.evidence.measurementTimes.map(time => new Date(time).toLocaleString(this.language)).join(', ')}`;
                 details.appendChild(document.createElement('p')).textContent = `${this.localize('poiCommit')}: ${binding.evidence.commitId}`;
                 details.appendChild(renderSecurityFingerprint(binding.key.id,this.localize,document));
+                for (const provenance of renderMeterKeyProvenance(binding,this.localize,this.language,document))
+                    details.appendChild(provenance);
             }
             details.appendChild(document.createElement('pre')).textContent = JSON.stringify(checked.evidence.versions,null,2);
             for (const check of checked.readings.checks) {

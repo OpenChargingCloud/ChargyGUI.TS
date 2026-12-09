@@ -39,6 +39,7 @@ export default defineConfig({
         "src/anchorKeyTrust.ts":           { branches: 95 },
         "src/poiConsistencyView.ts":       { branches: 95 },
         "src/sessionMeterKeyView.ts":      { branches: 90 },
+        "src/meterKeyProvenance.ts":       { branches: 100 },
         "src/evLocalization.ts":           { branches: 85 },
         "src/trustAnchorPreview.ts":       { branches: 75 },
         "src/historicalSessionPanel.ts":   { branches: 75 },

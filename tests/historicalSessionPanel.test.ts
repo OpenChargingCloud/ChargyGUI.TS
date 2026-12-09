@@ -165,6 +165,8 @@ describe('HistoricalSessionPanel verification states and DOM isolation', () => {
         expect(body?.textContent).toContain('✅ poiHistoryAssociationValid');
         expect(body?.textContent).toContain('✅ poiHistoryInclusionValid');
         expect(body?.textContent).toContain('✅ poiHistoryWitnessed');
+        expect(body?.textContent).toContain('poiMeterSource: poiMeterSourceEVSEMeter');
+        expect(body?.textContent).toContain('poiMeterCertificateTrust: poiMeterCertificateTrustNone');
     });
 
 });

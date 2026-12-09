@@ -1,6 +1,7 @@
 import type { VerifiedMeterKeyBinding } from '@open-charging-cloud/wwcp-poi';
 import type { IBoundOCMFResult, IMeasurementValue } from '@open-charging-cloud/chargy-core';
 import { renderSecurityFingerprint } from './securityFingerprintView.js';
+import { renderMeterKeyProvenance } from './meterKeyProvenance.js';
 
 export interface SessionMeterKeyCheck {
     readonly binding: VerifiedMeterKeyBinding;
@@ -16,6 +17,8 @@ export function renderSessionMeterKey(check: SessionMeterKeyCheck, localize: (ke
     const successful = result === undefined || result.status === 'verified';
     root.dataset['state'] = successful ? 'valid' : result.status === 'unsupported' || result.status === 'key-conflict' ? 'warning' : 'invalid';
     root.dataset['check'] = result?.status ?? 'prepared';
+    root.dataset['meterSource'] = check.binding.meterSource;
+    root.dataset['certificateTrust'] = check.binding.certificateTrust;
     const title = root.appendChild(document.createElement('p'));
     title.textContent = (successful ? '✅ ' : '') + localize(result?.status === 'evidence-expired' ? 'poiMeterEvidenceExpired' : 'poiMeterAssociatedNow');
     const description = root.appendChild(document.createElement('p'));
@@ -43,6 +46,8 @@ export function renderSessionMeterKey(check: SessionMeterKeyCheck, localize: (ke
     details.appendChild(renderSecurityFingerprint(check.binding.key.id, localize));
     details.appendChild(document.createElement('p')).textContent = localize('poiMeterCanonicalId');
     details.appendChild(renderSecurityFingerprint(check.binding.key.canonicalId, localize));
+    for (const provenance of renderMeterKeyProvenance(check.binding, localize, language))
+        details.appendChild(provenance);
     details.appendChild(document.createElement('p')).textContent = `${localize('poiCheckedAt')}: ${new Date(check.binding.evidence.verifiedAt).toLocaleString(language)}`;
     details.appendChild(document.createElement('p')).textContent = `${localize('trustDataValidUntilLabel')}: ${new Date(check.binding.evidence.validUntil).toLocaleString(language)}`;
     details.appendChild(document.createElement('p')).textContent = `${localize('poiCommit')}: ${check.binding.evidence.commitId}`;
