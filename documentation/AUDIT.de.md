@@ -13,7 +13,7 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.6.0` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.7.0` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |

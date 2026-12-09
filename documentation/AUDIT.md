@@ -13,7 +13,7 @@ This document is the central technical audit guide for the **`@open-charging-clo
 | Attribute | Value |
 |---|---|
 | Package name | `@open-charging-cloud/chargy-gui` |
-| Current version | `0.6.0` (see [`package.json`](../package.json)) |
+| Current version | `0.7.0` (see [`package.json`](../package.json)) |
 | License | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Target runtimes | Browser DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (build & tests) |
 | Language / build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + inline source maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |

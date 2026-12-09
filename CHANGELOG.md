@@ -9,6 +9,9 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+
+## [0.7.0] - 2026-12-09
+
 ### Added
 
 - **The source of a measurement key and the trust of its certificate chain are
@@ -491,7 +494,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.1...v0.4.2
