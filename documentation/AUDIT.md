@@ -13,11 +13,11 @@ This document is the central technical audit guide for the **`@open-charging-clo
 | Attribute | Value |
 |---|---|
 | Package name | `@open-charging-cloud/chargy-gui` |
-| Current version | `0.4.2` (see [`package.json`](../package.json)) |
+| Current version | `0.5.0` (see [`package.json`](../package.json)) |
 | License | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Target runtimes | Browser DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (build & tests) |
 | Language / build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + inline source maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Core dependencies | `@open-charging-cloud/chargy-core@^0.21.1` (Layer 1 — 100% DOM-free legally relevant verification core), `@open-charging-cloud/wwcp-poi@^0.6.0` (single-instance POI verification), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Core dependencies | `@open-charging-cloud/chargy-core@^0.22.0` (Layer 1 — 100% DOM-free legally relevant verification core), `@open-charging-cloud/wwcp-poi@^0.6.0` (single-instance POI verification), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
 | Security policy | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### 1.1 Allocation of Regulatory Regimes & Competent Bodies
@@ -244,7 +244,7 @@ All asymmetric signature verification, ASN.1 DER / COSE / CBOR decoding, and Mer
 
 | Dependency | Cryptographic Responsibility | Referenced Detailed Inventory |
 |---|---|---|
-| **`@open-charging-cloud/chargy-core@^0.21.1`** (re-exported via [`src/index.ts`](../src/index.ts)) | Legal-metrology measurement verification (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, strict ASN.1 DER, RFC 8785 Canonical JSON, LiveLink document signatures, meter-key binding) | See `ChargyCore.TS/documentation/AUDIT.md`, Section 6 |
+| **`@open-charging-cloud/chargy-core@^0.22.0`** (re-exported via [`src/index.ts`](../src/index.ts)) | Legal-metrology measurement verification (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, strict ASN.1 DER, RFC 8785 Canonical JSON, LiveLink document signatures, meter-key binding) | See `ChargyCore.TS/documentation/AUDIT.md`, Section 6 |
 | **`@open-charging-cloud/wwcp-poi@^0.6.0`** (single-instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), uses `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verification of WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle inclusion proofs, PriceStatements, witness publication receipts, trust transitions & `observedVersionsChecksum` | Package `@open-charging-cloud/wwcp-poi@0.6.0` (`@noble/hashes`, `@vanaheimr/cose@0.15.0`, `@vanaheimr/metrological-cbor@0.12.0`) |
 
 ### 6.3 Conscious Limitations, Architectural Invariants & Fail-Closed Decisions

@@ -10,6 +10,36 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.5.0] - 2026-12-09
+
+### Changed
+
+- **BREAKING (via chargy-core 0.22.0, `^0.22.0`, re-exported) — `Ed25519ctx`
+  needs a non-empty context.** Signing or verifying with `Ed25519ctx` and no
+  `context`, or an empty one, now throws a `TypeError`, and a signed JSON
+  message whose `Ed25519ctx` signature carries no `context`/`contextHEX`
+  verifies as `InvalidSignature`. Signatures that were made with an empty
+  context can no longer be verified. An application that signs through the
+  re-exported core must pass a non-empty `context` (for example
+  `"ChargyCore/session-signature/v1"`) or sign with `Ed25519`.
+- **BREAKING (via chargy-core 0.22.0) — a malformed charge transparency record
+  is reported instead of imported.** `IsAChargeTransparencyRecord` now checks
+  the record's shape: `chargingSessions` must be an array of objects with a
+  string `@id`, `begin` and `end` must be strings when present, and a
+  record-level `begin` is no longer required. Such a file ends as
+  `InvalidSessionFormat`; in a batch import it lands in `invalidDataSets` under
+  its file name while the valid records are still merged.
+- Every Noble package is installed exactly once again: `@noble/curves` 2.5.0,
+  `@noble/hashes` 2.5.0, `@noble/post-quantum` 0.8.0 and `@vanaheimr/cose`
+  0.15.1, with no nested duplicates left in the tree.
+- `chargy-gui` itself is unchanged. It neither signs nor calls
+  `IsAChargeTransparencyRecord`, and its single `BuildMeasurementDetails()`
+  call passes the original reading rather than a copy, so the non-enumerable
+  links introduced in chargy-core 0.21.0 stay intact. Typecheck, lint, the test
+  suite, the archive migration test in Chromium, both SBOM schemas, and the
+  two-pass reproducible build all pass against 0.22.0.
+
+
 ## [0.4.2] - 2026-12-05
 
 ### Security
@@ -338,7 +368,11 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.1.1...v0.2.0
