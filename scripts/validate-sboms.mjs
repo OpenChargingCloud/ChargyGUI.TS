@@ -1,5 +1,6 @@
 import Ajv from "ajv";
-import addFormats from "ajv-formats-draft2019";
+import addFormats from "ajv-formats";
+import addDraft2019Formats from "ajv-formats-draft2019";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -30,8 +31,13 @@ const schemas = {
     }
 };
 
-const ajv = new Ajv({ allErrors: true, format: "full" });
-addFormats(ajv, { formats: ["iri-reference", "idn-email"] });
+// Ajv 8 in strict mode: an unknown keyword stops the validation, except
+// CycloneDX's own annotation "meta:enum" (descriptions of enum values).
+const ajv = new Ajv({ allErrors: true });
+ajv.addVocabulary(["meta:enum"]);
+addFormats(ajv);
+// ajv-formats does not know these two, both used by the CycloneDX schema.
+addDraft2019Formats(ajv, { formats: ["iri-reference", "idn-email"] });
 
 const arg       = process.argv[2];
 const useRemote = arg === "--remote";

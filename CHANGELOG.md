@@ -9,6 +9,15 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+### Changed
+
+- **SBOM validation on Ajv 8** (`scripts/validate-sboms.mjs`, development only):
+  Ajv 8.20.0 in strict mode with `ajv-formats` 3.0.1, plus `ajv-formats-draft2019`
+  for `iri-reference` and `idn-email`. CycloneDX's annotation keyword `meta:enum`
+  is declared, so any other unknown keyword in a schema stops the validation.
+  The `$ref: keywords ignored` warnings of Ajv 6 are gone. The published package
+  is unchanged.
+
 
 ## [0.7.1] - 2026-12-09
 
