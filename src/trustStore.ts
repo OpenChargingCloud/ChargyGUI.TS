@@ -302,17 +302,26 @@ export class TrustStore {
         };
         return this.transaction(anchorsStore, "readwrite", (store, result) => {
             const request = store.get(record.id);
+            // A throwing request handler would leave the abort to the browser as an uncaught
+            // exception ("Uncaught exception in event handler."). Abort explicitly, as the other
+            // writes do: a corrupt existing record or a failed write (e.g. quota) saves nothing.
             request.onsuccess = (): void => {
-                if (request.result !== undefined) {
-                    if (downloadedData !== undefined && (readAnchor(request.result).transitions?.length??0)===0) {
-                        try { store.put({ ...readAnchor(request.result), downloadedData }); }
-                        catch { store.transaction.abort(); return; }
+                try {
+                    if (request.result !== undefined) {
+                        if (downloadedData !== undefined) {
+                            const existing = readAnchor(request.result);
+                            if ((existing.transitions?.length ?? 0) === 0)
+                                store.put({ ...existing, downloadedData });
+                        }
+                        result("exists");
                     }
-                    result("exists");
+                    else {
+                        store.add(record);
+                        result("imported");
+                    }
                 }
-                else {
-                    store.add(record);
-                    result("imported");
+                catch {
+                    store.transaction.abort();
                 }
             };
         }, signal);

@@ -18,6 +18,18 @@ versions and are always listed first below.
   The `$ref: keywords ignored` warnings of Ajv 6 are gone. The published package
   is unchanged.
 
+### Fixed
+
+- **`TrustStore.importAnchor` aborts explicitly** when the existing record is
+  damaged or the write fails (e.g. storage quota exhausted)
+  ([`src/trustStore.ts`](src/trustStore.ts)). The request handler let the
+  exception escape, so the browser aborted the transaction itself, logged an
+  uncaught exception and the caller saw only "Uncaught exception in event
+  handler.". Nothing was saved and no trust was granted before either; now the
+  import rejects with "Trust management operation was aborted", like the other
+  writes. [`scripts/test-archive.mjs`](scripts/test-archive.mjs) checks both
+  cases in Chromium against the compiled `dist/`.
+
 
 ## [0.7.1] - 2026-12-09
 
