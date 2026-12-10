@@ -13,7 +13,7 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.7.1` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.7.2` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
 | Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
@@ -219,7 +219,7 @@ Ladeinfrastrukturbetreiber (CPOs), Stadtwerke und Energieversorger fallen im Sek
 |---|---|---|---|
 | **Null HTML-/Script-Injektions-Sinks (`src/` & `dist/`) & Core-Asset-Treue** | WELMEC 7.2, PTB-A 50.7, EU CRA Anh. I Teil I (2)(j) | Gesamtes Verzeichnis `src/*.ts`, kompiliertes `dist/*.js` & `dist/core/*` | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (prüft `src/*.ts` **und** `dist/*.js` auf 11 verbotene Sinks inkl. `innerHTML`, `DOMParser`, `setHTMLUnsafe`, `createContextualFragment`, `srcdoc`, `eval`, String-`setTimeout`; Byte-Vergleich von `dist/core/*` gegen `@open-charging-cloud/chargy-core`) |
 | **Strikte statische Typ-, Lint- & Packed-Consumer-Prüfung** | EU CRA Anh. I Teil I (1)/(2)(j), EU NIS2 Art. 21(2)(e)/(f) | [`tsconfig.json`](../tsconfig.json), [`tsconfig.build.json`](../tsconfig.build.json), [`eslint.config.js`](../eslint.config.js), [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | `npm run typecheck` (`strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `noImplicitOverride`), `npm run lint` (`strictTypeChecked`, `--max-warnings=0`) & `npm run test:consumer` (striktes `NodeNext`, `skipLibCheck: false`, alle Paket-Exports inkl. CTR-EV & eingebettetes `sourcesContent` aus dem gepackten `.tgz` geprüft) |
-| **Erzwungene Per-File-Branch-Coverage-Gates (20 Module)** | WELMEC 7.2, EU CRA Anh. I Teil I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` erzwingt 20 dateispezifische Branch-Schwellwerte über alle 3 Schicht-A-Module, alle 8 Schicht-B-Module und 9 Pure-Logic-Schicht-C-/CTR-EV-Module im CI-Job `supply-chain-audit`) |
+| **Erzwungene Per-File-Branch-Coverage-Gates (21 Module)** | WELMEC 7.2, EU CRA Anh. I Teil I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` erzwingt 20 dateispezifische Branch-Schwellwerte über alle 3 Schicht-A-Module, alle 8 Schicht-B-Module und 10 Pure-Logic-Schicht-C-/CTR-EV-Module im CI-Job `supply-chain-audit`) |
 | **Cross-OS reproduzierbare Build-Artefakte & Prüfsummen** | WELMEC 7.2 (Software-Identifikation), EU CRA Anh. I Teil II (8), EU NIS2 Art. 21(2)(d) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs), [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs) | `npm run verify:reproducible` + `sha256sum -c` / `sha512sum -c` (`SHA*SUMS.txt` & `TARBALL-SHA*SUMS.txt`) + automatisierter Cross-OS-Vergleich (`reproducible-build-matrix` & `reproducible-build-compare` über Linux, Windows und macOS in CI) |
 | **Deterministische & schema-validierte SBOM (CycloneDX 1.6 & SPDX 2.3)** | EU CRA Anh. I Teil II (1), EU NIS2 Art. 21(2)(d) | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | `SOURCE_DATE_EPOCH=... npm run sbom`, Byte-Vergleich (`cmp -s`) & `npm run sbom:validate` gegen SHA-256-gepinnte Offline-Schemas (`schemas/`) im CI-Job `supply-chain-audit` |
 
@@ -269,14 +269,14 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 | Befehl | Skript | Zweck |
 |---|---|---|
 | `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (7 Suites / 44 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`) |
-| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **20 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 9 Pure-Logic-Schicht-C-/CTR-EV-Module (`60–95 %`) |
+| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **21 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 10 Pure-Logic-Schicht-C-/CTR-EV-Module (`60–95 %`) |
 | `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packt das reale `.tgz`, prüft eingebettetes `sourcesContent` in allen 43 `.js.map`-Dateien, kompiliert einen strikten `NodeNext`-Consumer (`skipLibCheck: false`) gegen alle Paket-Exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`) und führt ihn aus |
-| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 183 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
+| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 187 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
 | `npm run verify:cross-os` | [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs) | Vergleicht `build-manifest.json`-Ausgaben über Linux, Windows und macOS (publizierte Dateien, unkomprimiertes `.tar` und `.tgz`-Digests) und erzeugt JSON- + Markdown-Berichte |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
 | `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) per Root-Graph-Traversierung aus `package.json` und `package-lock.json` (mit `--out-dir` & `SOURCE_DATE_EPOCH`, SHA-512-Integrity-Hashes sowie vollständigem transitivem Runtime-/Optional-Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.22.2` und `@open-charging-cloud/wwcp-poi@0.7.0`) |
 | `npm run sbom:validate` | [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | Validiert `artifacts/sbom.cdx.json` und `artifacts/sbom.spdx.json` **vollständig offline** gegen die SHA-256-gepinnten offiziellen Schemas in `schemas/` (optional `--remote` für Hash-geprüften Online-Abgleich) |
-| `node scripts/test-archive.mjs` | [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) | Führt IndexedDB-v1→v2-Migrations-, Paginierungs-, Integritäts- und Löschtests in Headless Chromium gegen das kompilierte `dist/sessionEvidenceStore.js` aus |
+| `node scripts/test-archive.mjs` | [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) | Führt IndexedDB-v1→v2-Migrations-, Paginierungs-, Integritäts- und Löschtests in Headless Chromium gegen das kompilierte `dist/sessionEvidenceStore.js` aus sowie den expliziten Transaktionsabbruch von `TrustStore.importAnchor` bei beschädigtem Datensatz und fehlgeschlagenem Schreiben gegen das kompilierte `dist/trustStore.js` |
 
 ### 7.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
@@ -287,8 +287,8 @@ Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) 
    - `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
    - `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über publizierte Dateien, `.tar` und `.tgz`)
    - Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c` & `sha512sum -c` über `SHA256SUMS.txt`, `SHA512SUMS.txt`, `TARBALL-SHA256SUMS.txt` und `TARBALL-SHA512SUMS.txt`
-   - `npm run test:coverage` (Durchsetzung aller 20 Per-File-Branch-Coverage-Gates)
-   - `node scripts/test-archive.mjs` (IndexedDB-v1→v2-Migration, Paginierung & Integrität in Headless Chromium gegen kompiliertes `dist/`)
+   - `npm run test:coverage` (Durchsetzung aller 21 Per-File-Branch-Coverage-Gates)
+   - `node scripts/test-archive.mjs` (IndexedDB-v1→v2-Migration, Paginierung & Integrität sowie expliziter Transaktionsabbruch von `TrustStore.importAnchor`, in Headless Chromium gegen kompiliertes `dist/`)
    - Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Offline-Schema-Validierung mit `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
    - Upload aller Audit-Artefakte (`sbom.cdx.json`, `sbom.spdx.json`, `SHA*SUMS.txt`, `TARBALL-SHA*SUMS.txt`, `build-manifest.json`, `*.tgz`) als `audit-supply-chain-artifacts`
@@ -312,7 +312,7 @@ npm ci
 # 3. Vollständige Verifikation (Typprüfung, ESLint --max-warnings=0, Build, Vitest-Suite inkl. Security-Audit auf src/ & dist/)
 npm run verify
 
-# 4. Alle 20 Per-File-Branch-Coverage-Gates & gepackten Tarball-Consumer prüfen
+# 4. Alle 21 Per-File-Branch-Coverage-Gates & gepackten Tarball-Consumer prüfen
 npm run test:coverage
 npm run test:consumer
 

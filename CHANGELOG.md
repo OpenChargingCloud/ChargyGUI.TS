@@ -9,6 +9,9 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+
+## [0.7.2] - 2026-12-10
+
 ### Changed
 
 - **SBOM validation on Ajv 8** (`scripts/validate-sboms.mjs`, development only):
@@ -17,6 +20,11 @@ versions and are always listed first below.
   is declared, so any other unknown keyword in a schema stops the validation.
   The `$ref: keywords ignored` warnings of Ajv 6 are gone. The published package
   is unchanged.
+- Development dependencies: `playwright-core` 1.65.2, `rolldown` 1.4.0,
+  `typescript-eslint` 8.75.0 and `@oozcitak/dom` 5.1.0 (the tests' DOM; its
+  `DOMParser` and `DOMImplementation` are unchanged since 3.0.1, and 5.x needs
+  Node.js 22, which Chargy requires anyway). `npm audit` reports no
+  vulnerabilities. The published package is unchanged by all of this.
 
 ### Fixed
 
@@ -546,7 +554,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.5.0...v0.6.0
