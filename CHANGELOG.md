@@ -10,6 +10,101 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
+## [0.8.0] - 2026-12-14
+
+### Security
+
+- **The supported-version floor moves to `>= 0.8.0`** ([`SECURITY.md`](SECURITY.md)).
+  Releases below it allow only chargy-core 0.22.x, whose EV reconciliation accepts
+  unsigned station uncertainty and declared cable and on-board charger losses as
+  reference terms; 0.23.0 excludes them, and `^0.22.2` cannot install it. As with
+  0.7.1, the dependency range of chargy-gui decides which verification core an
+  application actually verifies with.
+
+### Changed
+
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.23.0 and
+  `@open-charging-cloud/wwcp-poi` 0.8.0, `^0.23.0` / `^0.8.0`, re-exported through
+  [`src/index.ts`](src/index.ts)) — require ChargyCore 0.23.x and WWCP/POI 0.8.x. Both use
+  COSE 0.17 and Metrological CBOR 0.13. Core excludes unsigned station
+  uncertainty and loss estimates when reconciling EV readings. Older v4
+  reports containing excluded terms may fail validation.**
+- **BREAKING — GUI report, evidence, session, balance and history types
+  now expose the upstream contracts. Code that constructs partial results
+  must supply the required fields. Only Core's completeness decision can
+  mark a live session with readings as complete.**
+- Call the dedicated POI assessment and verification APIs directly. Use
+  Core's source association for merged sessions and retain the public
+  capability checks for hosts.
+- Show per-direction reconciliation findings alongside the declared and
+  calculated results. Exercise the signed EV fixture in Node and Chromium.
+- Build with TypeScript 7.0.2 and check the packed declarations with both
+  6.0.3 and 7.0.2. Keep 6.0.3 for the TypeScript ESLint parser.
+- Require `@noble/hashes` 2.5.0 or later within v2. Update the DOM test
+  environment, Node types, ESLint, Playwright Core, rimraf and Rolldown.
+- Test the npm releases and corresponding source commits. Preserve the price failure and the
+  missed mandatory checkpoint without recording observations for that evidence.
+- Multi-source POI lookups and replacements now require an unambiguous input
+  association. Pass the original source digest when working with merged records.
+
+### Added
+- Per-reading evidence and decision pointers via `measurementTraces` and
+  the report view, with regression fixtures for v1 through v4.
+- Combined Node and Chromium coverage for concurrent IndexedDB key changes,
+  signed live sessions, filtering, exports and offline replay. CI also
+  installs the release tarball in a separate production consumer.
+- Live verification compares the original OCMF documents with the envelope.
+  Recovery checks the saved fixed price and keeps the history generation
+  across updates. Report actions wait for pending saves or replay to finish.
+- Separate historical role, signature, key history, time quorum, renewal
+  and replay diagnostics in German and English. Show POI coverage by
+  commit and statement batch, with separate integrity and authority checks.
+- Exercise signed long-term evidence in the packed Node and Chromium consumers,
+  including the exclusive renewal deadline and missing archive checkpoints.
+- Check packed Node and Chromium consumers against both dependency sets.
+  Keep verifier error codes visible in English and German diagnostics.
+- Include resolved peers in both SBOMs and compare installed packages and
+  dependency edges against the inventories in CI.
+- Review reports v1–v4, filter decision logs, inspect JSON Pointers and
+  export JSON, mCBOR and VEP. Replay packages with explicit local trust.
+- Store binary archives separately from text sessions with size and digest checks.
+- Add independent views for Core v3 time quorums, history and replay, and for
+  WWCP/POI checkpoint renewals and witnesses.
+- Separate session verification dimensions, signed document and reading counts,
+  source-scoped POI evidence, exact meter key profiles and SPKI fingerprints.
+- Display EV residuals, measurement uncertainty and report v4 guard-band decisions.
+- Support POI 0.8 historical deadlines, checkpoint policies, diagnostic price
+  assessments, resource limits and verification traces.
+- Three localization keys a host application supplies for the key details of
+  [`src/meterKeyProvenance.ts`](src/meterKeyProvenance.ts): `poiMeterKeyProfile`,
+  `poiMeterKeySPKI` and `poiMeterLocalAuthorization`. As with the ten keys of
+  0.7.0, an unlocalized key falls back to its own identifier.
+- Branch-coverage gates for [`src/poiVerification.ts`](src/poiVerification.ts) (80%),
+  [`src/verificationEvidence.ts`](src/verificationEvidence.ts) (75% in Node, 90%
+  with Chromium) and [`src/measurementTrace.ts`](src/measurementTrace.ts) (85%),
+  raising the enforced per-file gates to 28. `src/evidenceArchiveStore.ts` and
+  `src/longTermReview.ts` stay outside Vitest coverage; `scripts/test-archive.mjs`
+  and `scripts/test-long-term.mjs` exercise them against the compiled `dist/`.
+
+### Fixed
+
+- **A failed trust management write reports its cause** instead of the generic
+  "Trust management operation was aborted" ([`src/trustStore.ts`](src/trustStore.ts)).
+  The explicit abort of 0.7.2 is now wired through every request handler, so
+  `importAnchor`, `deleteRoamingNetwork`, `saveStationProof` and
+  `listStationProofs` reject with the error that caused the abort — for example
+  `Invalid stored trust anchor` for a damaged record, or the quota error of the
+  failed write. An application that matched the previous fixed message must read
+  the cause instead; nothing is saved in either case, as before.
+- `npm run test:integration` no longer depends on which `tar` comes first on
+  `PATH` ([`scripts/test-core-poi.mjs`](scripts/test-core-poi.mjs)): the packed
+  dependency is extracted into a POSIX path relative to the pack directory, which
+  GNU tar accepts as well. Development only.
+- Distinguish identity and record conflicts from failed signatures. Respect
+  transaction boundaries across live OCMF series, including stops L, R, A and P.
+- Keep declared residuals, raw energy differences and calculated residuals separate.
+
+
 ## [0.7.2] - 2026-12-10
 
 ### Changed
@@ -554,7 +649,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.1...v0.7.2
 [0.7.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.6.0...v0.7.0

@@ -1,6 +1,8 @@
 import {POIObservedHistoryStore} from './poiObservedHistory.js';
 import type {ObservationScope,ObservedHistoryRepository} from './poiObservedHistory.js';
-import {applyVerifiedTrustTransition,verifyChargingDocumentKeys,ChargingStationProof, Checkpoint, PriceStatement, parseHistoricalMeterEvidence, parseSessionPriceEvidence, verifyAuthorizedCheckpoint, verifyPriceStatements, stationVersionObservation, checkpointVersionObservation, priceVersionObservation, checkpointRootVersionObservation, OperatorTrust, TrustAnchor, TrustContext, HistoricalTrustContext, canonicalJSONBytes, hash, toHex, verifyChargingStation, verifyMeterKey, verifyHistoricalMeterEvidence, verifySessionPriceEvidence } from '@open-charging-cloud/wwcp-poi';
+import {applyVerifiedTrustTransition,verifyChargingDocumentKeys,ChargingStationProof, Checkpoint, PriceStatement, parseHistoricalMeterEvidence, parseSessionPriceEvidence, verifyAuthorizedCheckpoint, verifyPriceStatements, stationVersionObservation, checkpointVersionObservation, priceVersionObservation, checkpointRootVersionObservation, OperatorTrust, TrustAnchor, TrustContext, HistoricalTrustContext, canonicalJSONBytes, hash, toHex, verifyChargingStation, verifyMeterKey } from '@open-charging-cloud/wwcp-poi';
+import { compareObservedVersions, verifyHistoricalMeterEvidence, assessSessionPriceEvidence, verifySessionPriceEvidence } from '@open-charging-cloud/wwcp-poi';
+import { assertHistoricalTime, assertMeterProfile, runPOICheck, snapshotCheckpoints, type POIVerificationOptions } from './poiVerification.js';
 import {derivePOITrustLineage} from './poiTrustLineage.js';
 import type {ObservedVersions,VersionObservation,VersionComparison,SessionPriceRequest,SessionPriceVerification, EpochProfiles,VerifiedTrustTransition} from '@open-charging-cloud/wwcp-poi';
 import type { JSONValue, POIPublicKey, VerifiedChargingStation, VerifiedMeterKeyBinding, MeasurementKeyFormat, HistoricalMeterVerification } from '@open-charging-cloud/wwcp-poi';
@@ -107,11 +109,23 @@ export class POITrustService {
     private authenticatedCheckpoints(context:POIHistoricalContext|POITrustContext,entries:readonly {readonly checkpoint:JSONValue;readonly operator:JSONValue}[]):Checkpoint[]{
         return entries.flatMap(entry=>{try{return [verifyAuthorizedCheckpoint(context.verification,Checkpoint.parse(entry.checkpoint),entry.operator).checkpoint];}catch{return [];}});
     }
+    private readonly options: POIVerificationOptions;
     public constructor(private readonly store: Pick<TrustStore, 'trustSnapshot'>,
                         private readonly bundled: readonly POIPublicKey[],
                         private readonly now: () => number = Date.now,
                         private readonly history:ObservedHistoryRepository=new POIObservedHistoryStore(),
-                        private readonly witnessPolicies:WitnessPolicyRepository=new POIWitnessTrustStore()) {}
+                        private readonly witnessPolicies:WitnessPolicyRepository=new POIWitnessTrustStore(),
+                        options: POIVerificationOptions = {}) {
+        if (options.keyAlgorithm !== undefined && !options.keyAlgorithm.trim())
+            throw new Error('An exact meter key algorithm is required');
+        this.options = Object.freeze({
+            ...(options.keyAlgorithm === undefined ? {} : { keyAlgorithm: options.keyAlgorithm }),
+            meterCheckpoints: snapshotCheckpoints(options.meterCheckpoints),
+            priceCheckpoints: snapshotCheckpoints(options.priceCheckpoints),
+            ...(options.limits ? { limits: Object.freeze({ ...options.limits }) } : {}),
+            ...(options.onTrace ? { onTrace: options.onTrace } : {})
+        });
+    }
 
     public async assertPublicationPolicy(revision:string):Promise<void>{
         if((await this.witnessPolicies.snapshot()).revision!==revision)throw new Error('Witness authorization changed during verification');
@@ -128,14 +142,16 @@ export class POITrustService {
     public async resolveHistorical(anchorPolicyId: string): Promise<POIHistoricalContext> {
         const { record,deleted } = await this.store.trustSnapshot(anchorPolicyId);
         if (record?.id !== anchorPolicyId || record.downloadedData === undefined) throw new Error('No saved reference statement for this historical policy');
-        if((record.transitions?.length??0)>0)return derivePOITrustLineage(TrustAnchor.parse(record.qrCode),record.downloadedData,record,this.bundled,deleted,this.now(),true) as POIHistoricalContext;
+        if((record.transitions?.length??0)>0)return derivePOITrustLineage(TrustAnchor.parse(record.qrCode),record.downloadedData,record,this.bundled,deleted,this.now(),true,this.now) as POIHistoricalContext;
         const anchor = TrustAnchor.parse(record.qrCode);
         if (trustAnchorStorageId(anchor) !== anchorPolicyId) throw new Error('Historical policy identity mismatch');
         const data = parseTrustAnchorData(anchor,record.downloadedData,this.bundled);
         const now = this.now();
-        const verification = HistoricalTrustContext.create(anchor,data.statement,{
-            trustedIdentityKeyIds:trustedAnchorHolders(anchor,record,this.bundled,deleted,now).flat(),otherIdentityKeys:data.identityKeys,now
-        });
+        const authorization = {
+            trustedIdentityKeyIds:trustedAnchorHolders(anchor,record,this.bundled,deleted,now).flat(),
+            otherIdentityKeys:data.identityKeys, now, clock: this.now
+        };
+        const verification = HistoricalTrustContext.create(anchor,data.statement,authorization);
         return Object.freeze({ verification,anchorPolicyId,
             networkIdentity:digest({roamingNetworkId:verification.roamingNetworkId,roamingNetworkOperatorId:verification.roamingNetworkOperatorId,anchorPolicyId}),
             roamingNetworkId:verification.roamingNetworkId,roamingNetworkOperatorId:verification.roamingNetworkOperatorId,
@@ -147,17 +163,27 @@ export class POITrustService {
     public async beginObservations(anchorPolicyId:string,historical:boolean=true,signal?:AbortSignal):Promise<POIObservationTicket> {
         signal?.throwIfAborted();
         const context=historical?await this.resolveHistorical(anchorPolicyId):await this.resolve(anchorPolicyId);
+        signal?.throwIfAborted();
         const scope:ObservationScope={id:context.networkIdentity,policyId:anchorPolicyId,roamingNetworkId:context.roamingNetworkId,operatorId:context.roamingNetworkOperatorId};
         let stored=await this.history.begin(scope);
         for(const transition of context.verifiedTransitions??[]){const result=await this.history.transition(scope,stored.generation,transition,this.now());if(!result.accepted)throw new POIHistoryError(result);}
         stored=await this.history.begin(scope);
         if((stored.state.transitions?.length??0)>(context.verifiedTransitions?.length??0))throw new Error('Accepted policy succession exists in the journal; restore its original certificates before checking current data');
-        signal?.throwIfAborted();return {context,scope,generation:stored.generation,historical,observed:stored.state};
+        signal?.throwIfAborted();
+        if (historical) assertHistoricalTime(context.evaluatedAt, context.validUntil, this.now());
+        return {context,scope,generation:stored.generation,historical,observed:stored.state};
     }
+    public assertActive(ticket: POIObservationTicket, signal?: AbortSignal): void {
+        signal?.throwIfAborted();
+        if (ticket.historical) assertHistoricalTime(ticket.context.evaluatedAt, ticket.context.validUntil, this.now());
+    }
+
     public async recordObservations(ticket:POIObservationTicket,points:readonly VersionObservation[],mode:'current'|'historical',
         options:{readonly signal?:AbortSignal|undefined;readonly live?:{readonly chain:string;readonly evidence:string};readonly validUntil?:number}={}):Promise<VersionComparison> {
         const fresh=async():Promise<void>=>{
+            this.assertActive(ticket, options.signal);
             const current=ticket.historical?await this.resolveHistorical(ticket.context.anchorPolicyId):await this.resolve(ticket.context.anchorPolicyId);
+            this.assertActive(ticket, options.signal);
             if(current.keyStatementDigest!==ticket.context.keyStatementDigest||current.effectivePolicyId!==ticket.context.effectivePolicyId||current.epoch!==ticket.context.epoch||current.requiredConsensus!==ticket.context.requiredConsensus||JSON.stringify(current.authorizedHolders)!==JSON.stringify(ticket.context.authorizedHolders)||
                 current.evaluatedAt>Math.min(ticket.context.validUntil,options.validUntil??Infinity))throw new Error('Authorization changed or expired while recording observed versions');
             options.signal?.throwIfAborted();
@@ -184,11 +210,22 @@ export class POITrustService {
         return { context, trust: OperatorTrust.fromOperatorJSON(context.verification, operator) };
     }
 
+    /** Also usable with the policy passed to Core's createWWCPPOIEvidenceVerifier. */
+    public withMeterProfile<T extends object>(request: T): T & { readonly keyAlgorithm?: string } {
+        const keyAlgorithm = this.options.keyAlgorithm;
+        if (keyAlgorithm === undefined) return request;
+        if ('keyAlgorithm' in request && request.keyAlgorithm !== keyAlgorithm)
+            throw new Error('Conflicting meter key algorithm constraints');
+        return { ...request, keyAlgorithm };
+    }
+
     public async verifyMeterKey(anchorPolicyId: string, proof: JSONValue, request: {
         readonly evseId: string; readonly meterSerialNumber: string; readonly keyFormat: MeasurementKeyFormat;
     },signal?:AbortSignal): Promise<{ readonly context: POITrustContext; readonly binding: VerifiedMeterKeyBinding }> {
         const ticket=await this.beginObservations(anchorPolicyId,false,signal),context=ticket.context as POITrustContext;
-        const binding=verifyMeterKey(context.verification,proof,request);
+        const selection = this.withMeterProfile(request);
+        const binding=verifyMeterKey(context.verification,proof,selection);
+        assertMeterProfile([binding], selection.keyAlgorithm);
         const consistency=await this.recordObservations(ticket,[this.stationPoint(ticket,ChargingStationProof.parse(proof),false)],'current',{signal,validUntil:binding.evidence.validUntil});
         if(!consistency.accepted)throw new POIHistoryError(consistency);return {context,binding};
     }
@@ -198,25 +235,71 @@ export class POITrustService {
         readonly keyFormat: MeasurementKeyFormat;
     },signal?:AbortSignal): Promise<{ readonly context: POIHistoricalContext; readonly evidence: HistoricalMeterVerification;readonly consistency:VersionComparison }> {
         const ticket=await this.beginObservations(anchorPolicyId,true,signal),context=ticket.context as POIHistoricalContext;
-        const verified=verifyHistoricalMeterEvidence(context.verification,evidence,request),parsed=parseHistoricalMeterEvidence(evidence);
-        const used=new Set(verified.bindings.map(binding=>binding.evidence.commitId));
-        const versions=parsed.versions.filter(version=>used.has(ChargingStationProof.parse(version.proof).commitId));
-        const included=new Set(verified.versions.map(version=>version.checkpointId));
-        const points=[...versions.map(version=>this.stationPoint(ticket,ChargingStationProof.parse(version.proof),true,this.authenticatedCheckpoints(context,version.checkpoints))),
-            ...this.checkpoints(context,versions.flatMap(version=>version.checkpoints).filter(entry=>included.has(Checkpoint.parse(entry.checkpoint).id)))];
+        const { verified, points } = runPOICheck(this.options, signal, 'meter', trace => {
+            const selection = this.withMeterProfile(request);
+            const verified = verifyHistoricalMeterEvidence(context.verification, evidence, selection, this.options.meterCheckpoints, trace);
+            // Check every binding against the local profile before recording observations.
+            assertMeterProfile(verified.bindings, selection.keyAlgorithm);
+            const parsed = parseHistoricalMeterEvidence(evidence);
+            const used = new Set(verified.bindings.map(binding => binding.evidence.commitId));
+            const versions = parsed.versions.filter(version => used.has(ChargingStationProof.parse(version.proof).commitId));
+            const included = new Set(verified.versions.map(version => version.checkpointId));
+            const checkpoints = versions.flatMap(version => version.checkpoints)
+                .filter(entry => included.has(Checkpoint.parse(entry.checkpoint).id));
+            const points = [
+                ...versions.map(version => this.stationPoint(ticket, ChargingStationProof.parse(version.proof), true,
+                    this.authenticatedCheckpoints(context, version.checkpoints))),
+                ...this.checkpoints(context, checkpoints)
+            ];
+            return { verified, points };
+        });
         const consistency=await this.recordObservations(ticket,points,'historical',{signal});return {context,evidence:verified,consistency};
+    }
+
+    /** Read-only diagnostics. Never update the observation journal from a selected diagnostic tariff. */
+    public async assessSessionPriceEvidence(anchorPolicyId: string, evidence: JSONValue, request: SessionPriceRequest,
+        relatedCheckpoints: readonly { readonly checkpoint: JSONValue; readonly operator: JSONValue }[] = [], signal?: AbortSignal) {
+        const context = await this.resolveHistorical(anchorPolicyId);
+        const witnesses = await this.witnessPolicies.snapshot();
+        assertHistoricalTime(context.evaluatedAt, context.validUntil, this.now());
+        const price = runPOICheck(this.options, signal, 'price.assess', trace =>
+            assessSessionPriceEvidence(context.verification, evidence, request, {
+                ...this.options.priceCheckpoints, relatedCheckpoints, publicationPolicy: witnesses.policy
+            }, trace));
+        await this.assertPublicationPolicy(witnesses.revision);
+        signal?.throwIfAborted();
+        assertHistoricalTime(context.evaluatedAt, context.validUntil, this.now());
+        return { context, price, publicationPolicyRevision: witnesses.revision };
     }
 
     public async verifySessionPriceEvidence(anchorPolicyId:string,evidence:JSONValue,request:SessionPriceRequest,
         relatedCheckpoints:readonly {readonly checkpoint:JSONValue;readonly operator:JSONValue}[]=[],signal?:AbortSignal):Promise<{readonly context:POIHistoricalContext;readonly price:SessionPriceVerification;readonly consistency:VersionComparison;readonly publicationPolicyRevision:string}>{
         const ticket=await this.beginObservations(anchorPolicyId,true,signal),context=ticket.context as POIHistoricalContext;
         const witnesses=await this.witnessPolicies.snapshot();signal?.throwIfAborted();
-        const price=verifySessionPriceEvidence(context.verification,evidence,request,{relatedCheckpoints,publicationPolicy:witnesses.policy}),parsed=parseSessionPriceEvidence(evidence);
-        const points=[this.stationPoint(ticket,ChargingStationProof.parse(parsed.proof),true,this.authenticatedCheckpoints(context,parsed.checkpoints))];
-        if(price.signatures==='valid'&&price.applicability!=='invalid')points.push(...parsed.priceStatements.map(item=>priceVersionObservation(PriceStatement.parse(item))));
-        if(price.publication==='valid'||price.publication==='incomplete')points.push(...this.checkpoints(context,parsed.checkpoints));
-        const consistency=await this.recordObservations(ticket,points,'historical',{signal});
-        await this.assertPublicationPolicy(witnesses.revision);signal?.throwIfAborted();
+        this.assertActive(ticket, signal);
+        const { price, points } = runPOICheck(this.options, signal, 'price.verify', trace => {
+            const price = verifySessionPriceEvidence(context.verification, evidence, request, {
+                ...this.options.priceCheckpoints, relatedCheckpoints, publicationPolicy: witnesses.policy
+            }, trace);
+            // POI can report a price failure before a missing mandatory checkpoint.
+            // Preserve both diagnostics without recording any part of the rejected evidence.
+            const checkpoint = price.checkpointPolicy;
+            if (checkpoint.required && !checkpoint.satisfied) return { price, points: undefined };
+            const parsed = parseSessionPriceEvidence(evidence);
+            const points = [this.stationPoint(ticket, ChargingStationProof.parse(parsed.proof), true,
+                this.authenticatedCheckpoints(context, parsed.checkpoints))];
+            if (price.signatures === 'valid' && price.applicability !== 'invalid')
+                points.push(...parsed.priceStatements.map(item => priceVersionObservation(PriceStatement.parse(item))));
+            if (price.publication === 'valid' || price.publication === 'incomplete')
+                points.push(...this.checkpoints(context, parsed.checkpoints));
+            return { price, points };
+        });
+        await this.assertPublicationPolicy(witnesses.revision);
+        const consistency = points === undefined
+            ? compareObservedVersions(ticket.observed, [], 'historical', this.now())
+            : await this.recordObservations(ticket, points, 'historical', { signal });
+        await this.assertPublicationPolicy(witnesses.revision);
+        this.assertActive(ticket, signal);
         return {context,price,consistency,publicationPolicyRevision:witnesses.revision};
     }
 

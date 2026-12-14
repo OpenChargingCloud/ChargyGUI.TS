@@ -1,3 +1,4 @@
+import { renderCheckpointPolicy, renderPOIFailure } from './poiVerificationView.js';
 import {renderPOIConsistency} from './poiConsistencyView.js';
 import type {VersionComparison} from '@open-charging-cloud/wwcp-poi';
 import type { HistoricalMeterVerification } from '@open-charging-cloud/wwcp-poi';
@@ -43,8 +44,9 @@ export class HistoricalSessionPanel {
             const {checks} = checked.readings;
             const {versions} = checked.evidence;
             const statuses = new Set(checks.map(check => check.status));
+            // Identity/record conflicts can terminate before any cryptographic check.
             const invalidSignature = checks.some(check => check.status === 'invalid-signature' ||
-                ((check.status === 'key-conflict' || check.status === 'identity-conflict' || check.status === 'record-conflict') && !check.signaturesValid));
+                (check.status === 'key-conflict' && check.signatureCount > 0 && !check.signaturesValid));
             const signaturesValid = checks.length > 0 && checked.readings.signaturesValid;
             if (invalidSignature) row('poiMeterSignatureFailed','invalid');
             else if (signaturesValid) row('poiHistorySignaturesValid','valid');
@@ -57,15 +59,21 @@ export class HistoricalSessionPanel {
             if (statuses.has('unsupported')) row('poiMeterUnsupported','warning');
             if (statuses.has('evidence-expired')) row('poiMeterEvidenceExpired','warning');
             const inclusion = versions.length > 0 && versions.every(version => version.publication !== 'missing');
-            const invalid = invalidSignature || statuses.has('identity-conflict') || statuses.has('record-conflict') || checked.consistency?.accepted === false;
-            const verified = checked.readings.status === 'verified' && signaturesValid && association && inclusion;
+            const policy = checked.evidence.checkpointPolicy;
+            const invalid = (policy.required && !policy.satisfied) || invalidSignature || statuses.has('identity-conflict') || statuses.has('record-conflict') || checked.consistency?.accepted === false;
+            const verified = checked.readings.status === 'verified' && signaturesValid && association && inclusion && policy.satisfied;
             body.setAttribute('data-state', invalid ? 'invalid' : verified ? 'valid' : 'warning');
             row(inclusion ? 'poiHistoryInclusionValid' : 'poiHistoryInclusionMissing',inclusion ? 'valid' : 'warning');
             const witnessed = versions.length > 0 && versions.every(version => version.publication === 'witnessed-checkpoint');
             row(witnessed ? 'poiHistoryWitnessed' : 'poiHistoryWitnessMissing',witnessed ? 'valid' : 'warning');
+            for (const version of versions)
+                renderCheckpointPolicy(body, policy, version.witnessedBy, this.language);
             body.appendChild(document.createElement('p')).textContent = this.localize('poiHistoryTimeLimit');
             const details = body.appendChild(document.createElement('details'));
             details.appendChild(document.createElement('summary')).textContent = this.localize('poiHistoryDetails');
+            details.appendChild(document.createElement('p')).textContent =
+                this.localize('poiMeterDocumentCount') + ' ' + String(checked.readings.signatureCount) + ' · ' +
+                this.localize('poiMeterReadingCount') + ' ' + String(checked.readings.measurementCount);
             details.appendChild(document.createElement('p')).textContent = `${this.localize('poiCheckedAt')}: ${new Date(checked.evidence.checkedAt).toLocaleString(this.language)}`;
             for (const binding of checked.evidence.bindings) {
                 details.appendChild(document.createElement('p')).textContent = `${binding.evseId} · ${binding.meterSerialNumber} · ${binding.evidence.measurementTimes.map(time => new Date(time).toLocaleString(this.language)).join(', ')}`;
@@ -101,11 +109,8 @@ export class HistoricalSessionPanel {
         }
         catch (error) {
             if (controller.signal.aborted) return;
-            clearElement(body); body.setAttribute('data-state','invalid');
-            body.appendChild(document.createElement('p')).textContent = this.localize('poiHistoryFailed');
-            const details = body.appendChild(document.createElement('details'));
-            details.appendChild(document.createElement('summary')).textContent = this.localize('poiDiagnostics');
-            details.appendChild(document.createElement('pre')).textContent = error instanceof Error ? error.message : String(error);
+            clearElement(body);
+            renderPOIFailure(body, error, 'poiHistoryFailed', this.localize, this.language);
         }
     }
 }

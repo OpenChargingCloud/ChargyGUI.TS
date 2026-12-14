@@ -45,7 +45,14 @@ export default defineConfig({
         "src/historicalSessionPanel.ts":   { branches: 75 },
         "src/stationProofData.ts":         { branches: 75 },
         "src/evSessionPanel.ts":           { branches: 75 },
-        "src/evVerificationViews.ts":      { branches: 60 }
+        "src/evVerificationViews.ts":      { branches: 60 },
+        "src/evBalanceView.ts":            { branches: 75 },
+        "src/sessionVerificationView.ts":  { branches: 70 },
+        "src/poiVerificationView.ts":      { branches: 75 },
+        "src/longTermView.ts":             { branches: 90 },
+        "src/poiVerification.ts":          { branches: 80 },
+        "src/verificationEvidence.ts":     { branches: 75 },
+        "src/measurementTrace.ts":         { branches: 85 }
       }
     }
   }

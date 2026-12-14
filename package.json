@@ -1,6 +1,6 @@
 {
   "name": "@open-charging-cloud/chargy-gui",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -42,14 +42,18 @@
   "module": "./dist/index.js",
   "scripts": {
     "clean": "rimraf dist",
-    "build": "npm run clean && tsc -p tsconfig.build.json && node scripts/sync-core-assets.mjs",
-    "typecheck": "tsc --noEmit",
+    "build": "npm run clean && node scripts/tsc.mjs -p tsconfig.build.json && node scripts/sync-core-assets.mjs",
+    "typecheck": "node scripts/tsc.mjs --noEmit",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:coverage:combined": "vitest run --config vitest.combined.config.ts --coverage",
+    "test:installed": "node scripts/test-installed-consumer.mjs",
     "test:consumer": "node scripts/test-packed-consumer.mjs",
+    "test:integration": "node scripts/test-core-poi.mjs",
     "sbom": "node scripts/generate-sbom.mjs",
     "sbom:validate": "node scripts/validate-sboms.mjs",
+    "sbom:tree": "node scripts/verify-installed-tree.mjs",
     "checksums": "node scripts/verify-reproducible-build.mjs --checksums-only",
     "verify:reproducible": "node scripts/verify-reproducible-build.mjs",
     "verify:cross-os": "node scripts/compare-cross-os-builds.mjs",
@@ -58,26 +62,30 @@
     "prepublishOnly": "npm run verify"
   },
   "dependencies": {
-    "@noble/hashes": "^2.4.0",
-    "@open-charging-cloud/chargy-core": "^0.22.2",
-    "@open-charging-cloud/wwcp-poi": "^0.7.0"
+    "@noble/hashes": "^2.5.0",
+    "@open-charging-cloud/chargy-core": "^0.23.0",
+    "@open-charging-cloud/wwcp-poi": "^0.8.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@oozcitak/dom": "5.1.0",
-    "@types/node": "^26.6.6",
+    "@oozcitak/dom": "5.2.1",
+    "@types/node": "^26.6.12",
+    "@vanaheimr/cose": "0.17.0",
+    "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "ajv-formats-draft2019": "1.6.1",
-    "eslint": "^10.14.0",
-    "globals": "^17.14.0",
-    "playwright-core": "1.65.2",
-    "rimraf": "^6.1.3",
-    "rolldown": "1.4.0",
-    "typescript": "^6.0.3",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "playwright": "1.66.0",
+    "playwright-core": "1.66.0",
+    "rimraf": "^6.1.5",
+    "rolldown": "1.5.0",
+    "typescript": "6.0.3",
     "typescript-eslint": "^8.75.0",
-    "vitest": "^5.1.0"
+    "typescript7": "npm:typescript@7.0.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.18"

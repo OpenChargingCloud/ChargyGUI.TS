@@ -8,8 +8,19 @@ The following versions are actively supported for security updates:
 
 | Version  | Supported          |
 | -------- | ------------------ |
-| >= 0.7.1 | :white_check_mark: |
-| < 0.7.1  | :x:                |
+| >= 0.8.0 | :white_check_mark: |
+| < 0.8.0  | :x:                |
+
+Versions before 0.8.0 allow only `@open-charging-cloud/chargy-core` 0.22.x,
+whose EV reconciliation accepts unsigned station uncertainty and declared cable
+and on-board charger losses as reference terms. Core 0.23.0 excludes them, and
+the `^0.22.2` range of 0.7.x cannot install that release, so the floor moves
+with it: as with 0.7.1, the dependency range of ChargyGUI decides which
+verification core an application actually verifies with
+([`src/index.ts`](src/index.ts) re-exports it). Applications on 0.7.x should
+treat existing reconciliation verdicts as requiring review and repeat the check
+from the original inputs.
+See the [Core release notes](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/644cd3480c5f1ee21669bc982078ab2b7329fe9a/CHANGELOG.md).
 
 Versions before 0.7.1 allow `@open-charging-cloud/chargy-core` 0.22.1 and
 earlier, whose verification of a charge transparency record read as JSON takes

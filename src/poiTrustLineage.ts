@@ -8,7 +8,7 @@ import {trustAnchorStorageId} from './trustStore.js';
 import type {POITrustContext,POIHistoricalContext} from './poiTrustContext.js';
 
 /** Reconstruct the complete chain from today's local roots and original, explicitly accepted certificates. */
-export function derivePOITrustLineage(anchor:TrustAnchor,document:StoredTrustAnchorData,record:StoredTrustAnchor,bundled:readonly POIPublicKey[],deleted:ReadonlySet<string>,at:number,historical:boolean):POITrustContext|POIHistoricalContext {
+export function derivePOITrustLineage(anchor:TrustAnchor,document:StoredTrustAnchorData,record:StoredTrustAnchor,bundled:readonly POIPublicKey[],deleted:ReadonlySet<string>,at:number,historical:boolean,clock:()=>number=Date.now):POITrustContext|POIHistoricalContext {
     if(record.id!==trustAnchorStorageId(anchor)||trustAnchorStorageId(TrustAnchor.parse(record.qrCode))!==record.id||!Number.isFinite(at)||record.transitions?.length===0||record.transitions===undefined)throw new Error('Invalid trust-lineage reference');
     const original=parseTrustAnchorData(anchor,document,bundled),first=TrustTransition.parse(parseJSON(record.transitions[0]?.text??'null'));
     const raw=parseJSON(document.text) as JSONObject;
@@ -27,7 +27,9 @@ export function derivePOITrustLineage(anchor:TrustAnchor,document:StoredTrustAnc
     }
     const current=TrustContext.withEpoch(TrustContext.create(activeAnchor,statement,{trustedIdentityKeyIds:authorized,otherIdentityKeys:POIPublicKey.parseAll(operator['identityKeys'],'Operator identity keys'),at:historical?from:at}),epoch,epochs);
     authorities.push({context:current,from,until:Infinity});
-    const verification=historical?HistoricalTrustContext.fromVerifiedAuthorities(current,authorities,at):current;
+    const verification = historical
+        ? HistoricalTrustContext.fromVerifiedAuthorities(current, authorities, at, clock)
+        : current;
     const policyId=trustAnchorStorageId(anchor),networkIdentity=toHex(hash('sha256',canonicalJSONBytes({roamingNetworkId:current.roamingNetworkId,roamingNetworkOperatorId:current.roamingNetworkOperatorId,anchorPolicyId:policyId})));
     return Object.freeze({verification,anchorPolicyId:policyId,networkIdentity,roamingNetworkId:current.roamingNetworkId,roamingNetworkOperatorId:current.roamingNetworkOperatorId,
         keyStatementDigest:verification.keyStatementDigest,evaluatedAt:at,validUntil:verification.validUntil,requiredConsensus:current.requiredConsensus,authorizedHolders:current.trustedHolders,

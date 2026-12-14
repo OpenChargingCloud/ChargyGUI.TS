@@ -32,7 +32,8 @@ export function renderSessionMeterKey(check: SessionMeterKeyCheck, localize: (ke
         const counts = root.appendChild(document.createElement('p'));
         counts.textContent = `${localize('poiMeterDocumentCount')}: ${result.signatureCount} · ${localize('poiMeterReadingCount')}: ${result.measurementCount}`;
         if (result.status === 'key-conflict')
-            root.appendChild(document.createElement('p')).textContent = localize(result.signaturesValid ? 'poiMeterConflictSignaturesValid' : 'poiMeterSignatureFailed');
+            root.appendChild(document.createElement('p')).textContent = localize(result.signaturesValid ? 'poiMeterConflictSignaturesValid' :
+                result.signatureCount > 0 ? 'poiMeterSignatureFailed' : 'documentSignaturesNotVerifiedLabel');
         if (result.status === 'verified' && result.readingPhase === 'start-only')
             root.appendChild(document.createElement('p')).textContent = localize('poiMeterConsumptionPending');
     }

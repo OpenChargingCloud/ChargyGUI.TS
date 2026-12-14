@@ -13,11 +13,11 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Merkmal | Wert |
 |---|---|
 | Paketname | `@open-charging-cloud/chargy-gui` |
-| Aktuelle Version | `0.7.2` (siehe [`package.json`](../package.json)) |
+| Aktuelle Version | `0.8.0` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
-| Sprache / Build | TypeScript 6 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (`--max-warnings=0`) |
-| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.22.2` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.7.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.4.0` (HMAC-SHA-256) |
+| Sprache / Build | TypeScript 7.0.2 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (TypeScript 6.0.3, `--max-warnings=0`) |
+| Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.23.0` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.8.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.5.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### 1.1 Abgrenzung der Regelwerke & Prüfstellen
@@ -188,9 +188,9 @@ Ladeinfrastrukturbetreiber (CPOs), Stadtwerke und Energieversorger fallen im Sek
 |---|---|---|
 | **Art. 21 Abs. 2 lit. d — Sicherheit der Lieferkette** | Nachvollziehbarkeit von Komponenten, Drittbibliotheken, Build-Integrität und CI-Härtung bei Zulieferern | Deterministische & **offline schema-validierte CycloneDX-1.6- & SPDX-2.3-SBOMs**, lockfile-gepinnte Abhängigkeiten (`package-lock.json`), Cross-OS byte-identische Builds über Linux, Windows und macOS (`SHA512SUMS.txt`, `TARBALL-SHA512SUMS.txt`, `.tgz`), Packed-Consumer-Verifikation (`npm run test:consumer`), Commit-SHA-gepinnte GitHub Actions mit `permissions: { contents: read }`, täglicher/CI-geprüfter `npm audit` |
 | **Art. 21 Abs. 2 lit. e — Sicherheit bei Erwerb, Entwicklung & Wartung inkl. Schwachstellenmanagement** | Geordneter Prozess für Schwachstellenmeldungen, Patches und sichere Entwicklung | [`SECURITY.md`](../SECURITY.md) (Private Vulnerability Reporting + PGP `0xC6CBE6A4`), strikte statische Analyse (`tsc`, `eslint --max-warnings=0`), dokumentierte Änderungsklassifizierung & PTB-Freeze-Regeln (Abschnitt 8), lückenloses [`CHANGELOG.md`](../CHANGELOG.md) |
-| **Art. 21 Abs. 2 lit. f — Bewertung der Wirksamkeit von Risikomanagementmaßnahmen** | Kontinuierliche, reproduzierbare technische Verifikation statt bloßer Papierkonzepte | Automatisierte CI-Prüfung über Ubuntu, Windows & macOS: 7 Vitest-Suites (44 Tests inkl. XSS-/SSRF-/Concurrency-/Integritäts-Audit auf `src/` & `dist/`), **20 erzwungene Per-File-Branch-Coverage-Gates** (`npm run test:coverage`), strikter Packed-Consumer-Test (`npm run test:consumer`), Headless-Chromium-Migrationstest gegen kompiliertes `dist/`, täglicher Nightly-Lauf mit Floating-Dependency-Check & Audit-Report |
+| **Art. 21 Abs. 2 lit. f — Bewertung der Wirksamkeit von Risikomanagementmaßnahmen** | Kontinuierliche, reproduzierbare technische Verifikation statt bloßer Papierkonzepte | Automatisierte CI-Prüfung über Ubuntu, Windows & macOS: 13 Vitest-Suites (101 Tests inkl. XSS-/SSRF-/Concurrency-/Integritäts-Audit auf `src/` & `dist/`), **28 erzwungene Per-File-Branch-Coverage-Gates** (`npm run test:coverage`), strikter Packed-Consumer-Test (`npm run test:consumer`), Headless-Chromium-Migrationstest gegen kompiliertes `dist/`, täglicher Nightly-Lauf mit Floating-Dependency-Check & Audit-Report |
 | **Art. 21 Abs. 2 lit. h — Konzepte und Verfahren für Kryptografie und Verschlüsselung** | Transparenz über eingesetzte kryptografische Verfahren, Transportverschlüsselung und Post-Quantum-Readiness | Vollständiges Kryptografie-Inventar (Abschnitt 6): erzwungenes `https:`/`wss:` per Default, `HMAC-SHA-256` mit 256-Bit-CSPRNG-Salt im TOFU-Store, `SHA-256`-Content-Integrität; delegierte Verifikation an `@open-charging-cloud/chargy-core` (inkl. FIPS-204-ML-DSA-Migrationspfad) und `@open-charging-cloud/wwcp-poi` |
-| **Art. 23 — Berichtspflichten bei Sicherheitsvorfällen (24h / 72h / 1 Monat)** | Betreiber müssen erhebliche Vorfälle fristgerecht an das BSI melden können | Vertrauliche Erstkoordination über [`SECURITY.md`](../SECURITY.md) und GitHub Security Advisories mit eindeutigen betroffenen Versionsbereichen (`0.4.x`), sodass integrierende Betreiber ihre Betroffenheitsanalyse innerhalb der 24h-/72h-Frist durchführen können |
+| **Art. 23 — Berichtspflichten bei Sicherheitsvorfällen (24h / 72h / 1 Monat)** | Betreiber müssen erhebliche Vorfälle fristgerecht an das BSI melden können | Vertrauliche Erstkoordination über [`SECURITY.md`](../SECURITY.md) und GitHub Security Advisories mit eindeutigen betroffenen Versionsbereichen (derzeit `< 0.8.0`, siehe [`SECURITY.md`](../SECURITY.md)), sodass integrierende Betreiber ihre Betroffenheitsanalyse innerhalb der 24h-/72h-Frist durchführen können |
 
 ---
 
@@ -219,11 +219,79 @@ Ladeinfrastrukturbetreiber (CPOs), Stadtwerke und Energieversorger fallen im Sek
 |---|---|---|---|
 | **Null HTML-/Script-Injektions-Sinks (`src/` & `dist/`) & Core-Asset-Treue** | WELMEC 7.2, PTB-A 50.7, EU CRA Anh. I Teil I (2)(j) | Gesamtes Verzeichnis `src/*.ts`, kompiliertes `dist/*.js` & `dist/core/*` | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (prüft `src/*.ts` **und** `dist/*.js` auf 11 verbotene Sinks inkl. `innerHTML`, `DOMParser`, `setHTMLUnsafe`, `createContextualFragment`, `srcdoc`, `eval`, String-`setTimeout`; Byte-Vergleich von `dist/core/*` gegen `@open-charging-cloud/chargy-core`) |
 | **Strikte statische Typ-, Lint- & Packed-Consumer-Prüfung** | EU CRA Anh. I Teil I (1)/(2)(j), EU NIS2 Art. 21(2)(e)/(f) | [`tsconfig.json`](../tsconfig.json), [`tsconfig.build.json`](../tsconfig.build.json), [`eslint.config.js`](../eslint.config.js), [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | `npm run typecheck` (`strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `noImplicitOverride`), `npm run lint` (`strictTypeChecked`, `--max-warnings=0`) & `npm run test:consumer` (striktes `NodeNext`, `skipLibCheck: false`, alle Paket-Exports inkl. CTR-EV & eingebettetes `sourcesContent` aus dem gepackten `.tgz` geprüft) |
-| **Erzwungene Per-File-Branch-Coverage-Gates (21 Module)** | WELMEC 7.2, EU CRA Anh. I Teil I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` erzwingt 20 dateispezifische Branch-Schwellwerte über alle 3 Schicht-A-Module, alle 8 Schicht-B-Module und 10 Pure-Logic-Schicht-C-/CTR-EV-Module im CI-Job `supply-chain-audit`) |
+| **Erzwungene Per-File-Branch-Coverage-Gates (28 Module)** | WELMEC 7.2, EU CRA Anh. I Teil I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` erzwingt 25 dateispezifische Branch-Schwellwerte über alle 3 Schicht-A-Module, alle 8 Schicht-B-Module und 17 Schicht-C-/CTR-EV-Module im CI-Job `supply-chain-audit`) |
 | **Cross-OS reproduzierbare Build-Artefakte & Prüfsummen** | WELMEC 7.2 (Software-Identifikation), EU CRA Anh. I Teil II (8), EU NIS2 Art. 21(2)(d) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs), [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs) | `npm run verify:reproducible` + `sha256sum -c` / `sha512sum -c` (`SHA*SUMS.txt` & `TARBALL-SHA*SUMS.txt`) + automatisierter Cross-OS-Vergleich (`reproducible-build-matrix` & `reproducible-build-compare` über Linux, Windows und macOS in CI) |
 | **Deterministische & schema-validierte SBOM (CycloneDX 1.6 & SPDX 2.3)** | EU CRA Anh. I Teil II (1), EU NIS2 Art. 21(2)(d) | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | `SOURCE_DATE_EPOCH=... npm run sbom`, Byte-Vergleich (`cmp -s`) & `npm run sbom:validate` gegen SHA-256-gepinnte Offline-Schemas (`schemas/`) im CI-Job `supply-chain-audit` |
 
 ---
+
+### 5.3 Regressionstests am gepackten GUI-Paket (14. Dezember 2026)
+
+Der Pakettest kompiliert [20 öffentliche Typen](../scripts/consumer-contracts.mts) in beiden Zuweisungsrichtungen gegen ChargyCore und WWCP/POI. Die Prüfungen laufen mit TypeScript 6 und 7 bei aktivierten Optionen `strict`, `exactOptionalPropertyTypes` und `noUncheckedIndexedAccess` sowie deaktiviertem `skipLibCheck`. Die Live-Ansicht übernimmt den Abschluss ausschließlich aus der Vollständigkeitsprüfung von Core.
+
+| Prüfkonfiguration | Nachweis und Grenzen |
+|---|---|
+| GUI 0.8.0, Core 0.23.0 und POI 0.8.0 aus dem Lockfile, @noble/hashes 2.5.0 | `npm run test:consumer -- --browser` prüft das entpackte Paket in Node und Chromium. Die Fälle umfassen fehlende Prüfdimensionen, Diagnoseausgaben als Text sowie zu kurze und zu lange Merkle-Pfade. Der Pakettest verlangt die Berichts- und Langzeit-APIs unter TypeScript 6 und 7. |
+| Core [644cd348](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/644cd3480c5f1ee21669bc982078ab2b7329fe9a/documentation/SoftwareAudit.md) und POI [20fdabe2](https://github.com/OpenChargingCloud/WWCP_POI.TS/blob/20fdabe290f28de873733608017d7a7d95504f7c/docs/audit/requirements.md) | Die Links führen zum externen Softwareaudit und Anforderungskatalog. Die folgenden Tests belegen die GUI-Abdeckung. Beide Commits entsprechen den gitHead-Werten der npm-Releases. |
+| npm-Pakete und Quellbuilds mit denselben Testvektoren | Die [gemeinsamen Fälle](../scripts/test-release-cases.mjs) prüfen in beiden Laufzeiten doppelte JSON-Namen einschließlich Escape-Sequenzen, ungültige Merkle-Pfade, ein fremdes Checkpoint-Netz bei passender Preiswurzel, ungültige Tarifgrenzen sowie gemischte oder abgeschnittene OCPI/OCMF-Gruppen. Die deutsche und englische Ansicht zeigen die ursprünglichen Fehlercodes. Der Checkpoint-Fall prüft die Netzzugehörigkeit isoliert. Er authentifiziert den geänderten Checkpoint nicht. |
+| Node mit festgelegten Commits | Die [signierten Vektoren](../scripts/test-poi-vectors.mjs) prüfen Composite-Schlüssel, Widerruf, Quelltrennung, Preis- und Checkpoint-Richtlinien, Berichte v1–v4, Entscheidungsreferenzen, mCBOR, VEP-Manipulationen, Zeitquorum und Erneuerung. Der Browser prüft ebenfalls einen VEP-Replay. Ein Replay allein belegt keine historische Berechtigung. |
+
+Der signierte CTR-EV-Testfall ergibt eine Differenz von 0,1 kWh. Die Station gibt für die Messunsicherheit keinen signierten Nachweis. Die Verlustschätzung ist ebenfalls unsigniert. Node und Chromium prüfen das Ergebnis `unknown`, das fehlende berechnete Residuum und die Hinweise zur Laderichtung.
+
+Die [Langzeittests](../scripts/test-long-term.mjs) verwenden signierte Testdaten
+mit den festgelegten Paketständen in Node und Chromium. Sie unterscheiden
+fehlende Rollenbindungen, einen widerrufenen Schlüssel, einen unberechtigten
+EV-Signierer und eine abgelehnte Gegensignatur. Bei identischem Replay bleibt
+die erste Zeitrunde geschützt, wenn die obere Zeitgrenze der Folgerunde eine
+Millisekunde vor dem Ablauf liegt. Genau bei Fristablauf meldet Core
+`PROTECTION_GAP`. Ein späteres Quorum schließt diese Lücke nicht.
+Die Archivprüfung trennt fehlende Commit-Abdeckung von fehlenden Checkpoints
+für Preis- oder Statusdaten. Die reine Integritätsprüfung erteilt keine
+Signierberechtigung. Die [DOM-Tests](../tests/longTermReview.test.ts) prüfen
+beide Sprachen. Die Branch-Schwelle von 90 % gilt für `longTermView.ts`.
+Separate Pakettests prüfen die Adapter außerhalb der Vitest-Coverage.
+
+Nach der Erzeugung beider SBOMs vergleicht `npm run sbom:tree` die
+[Abhängigkeitsgraphen](../scripts/verify-installed-tree.mjs) mit `npm ls --omit=dev --all`.
+Die Inventare zum Lockfile enthalten 42 Komponenten ohne die GUI. Unter Windows x64
+waren davon 32 mit 51 Abhängigkeitsbeziehungen installiert, einschließlich TypeScript
+6.0.3 als optionalem Peer. Zehn optionale Binärpakete anderer Plattformen fehlten.
+Dieser Nachweis gilt nur für den Build mit Lockfile.
+
+### 5.4 Kompatibilität der Prüfberichte und Messwertnachweise
+
+Die [Kompatibilitätstests](../tests/reportCompatibility.test.ts) vergleichen
+vier feste Berichtshashes und prüfen den erneuten Import von JSON und mCBOR
+mit demselben Entscheidungsprotokoll. Ein abweichendes Protokoll wird in
+beiden Formaten abgewiesen. Ein Einzelbericht belegt weder seine Herkunft
+noch enthält er die Originaldateien für eine erneute Prüfung.
+
+| Bericht | Testdatei | Erwarteter Nachweis |
+|---|---|---|
+| v1 | `ptb.json`, `ptb.mcbor` | Identischer Hash beider archivierter Formate. Keine abgeleitete Schlüsselquelle. |
+| v2 | `historical.report.json` | Historische Schlüsselbindung pro signiertem OCMF-Dokument. Abweichende Zähler und doppelte Dokumenthashes werden abgewiesen. |
+| v3 | `historical.embedded.report.json` | Schlüsselquellen und geprüfte Nachweise derselben Sitzung über Commit-IDs verknüpft. |
+| v4 | `ev.report.json` | Richtungsbezogene Bilanz mit ursprünglicher Entscheidung. Core 0.23.0 weist unsignierte Stationsunsicherheiten, Verlustschätzungen und Hilfszähler in einem ausgefüllten Referenzbudget ab. |
+
+Die [Messwertnachweise](../src/measurementTrace.ts) erhalten Berichtshash,
+JSON-Pointer und einzelne Core-Entscheidungen. Die Stationsbilanz gilt für
+Zähler und Richtung. Sie bescheinigt keinen einzelnen Messwert. Die Ansicht
+lädt Details beim Aufklappen und trennt das Schlüsselvertrauen der Sitzung
+vom Signaturergebnis.
+
+`npm run test:coverage:combined` führt die V8-Abdeckung von 101 Node- und
+sechs Chromium-Tests zusammen. Zusätzlich zu den 28 Node-Schwellen gelten
+Mindestwerte für die Zweigabdeckung von TrustStore (50 %), Live-POI (65 %),
+Berichtsansicht (75 %) und Messwertnachweisen (80 %). Separate Pakettests
+gehen nicht in die Messung ein. Das CI-Artefakt enthält
+`combined-coverage/coverage-summary.json`.
+
+Nach `npm run verify:reproducible` prüft `npm run test:installed` das Manifest
+und SHA-512. Anschließend installiert npm das Paket außerhalb des Repos mit
+deaktivierten Installationsskripten und strikter Peer-Auflösung. Der Test
+prüft ESM-Importe, eine gemeinsame POI-Installation und die Typverträge mit
+TypeScript 6 und 7. Die Registry kann andere zulässige Versionen auflösen
+als das Lockfile des Builds.
 
 ## 6. Kryptografie-Inventar, Schlüssellängen & bewusste Einschränkungen
 
@@ -244,8 +312,8 @@ Alle asymmetrischen Signaturprüfungen, ASN.1-DER-/COSE-/CBOR-Dekodierungen und 
 
 | Abhängigkeit | Kryptografischer Verantwortungsbereich | Referenziertes Detail-Inventar |
 |---|---|---|
-| **`@open-charging-cloud/chargy-core@^0.22.2`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
-| **`@open-charging-cloud/wwcp-poi@^0.7.0`** (Single-Instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), nutzt `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verifikation von WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle-Inklusionsbeweisen, PriceStatements, Witness-Publication-Receipts, Trust-Transitions, `observedVersionsChecksum`, X.509-Zertifikatsketten von Messschlüsseln, Checkpoint-Evidence-Records & Epoch-Recovery | Paket `@open-charging-cloud/wwcp-poi@0.7.0` (`@noble/hashes`, `@vanaheimr/cose@0.16.1`, `@vanaheimr/metrological-cbor@0.12.0`) |
+| **`@open-charging-cloud/chargy-core@^0.23.0`** (re-exportiert über [`src/index.ts`](../src/index.ts)) | Eichrechtliche Messwert-Verifikation (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, striktes ASN.1-DER, RFC 8785 Canonical JSON, LiveLink-Dokument-Signaturen, Zählerschlüssel-Bindung) | Siehe `ChargyCore.TS/documentation/AUDIT.de.md`, Abschnitt 6 |
+| **`@open-charging-cloud/wwcp-poi@^0.8.0`** (Single-Instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), nutzt `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verifikation von WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle-Inklusionsbeweisen, PriceStatements, Witness-Publication-Receipts, Trust-Transitions, `observedVersionsChecksum`, X.509-Zertifikatsketten von Messschlüsseln, Checkpoint-Evidence-Records & Epoch-Recovery | Paket `@open-charging-cloud/wwcp-poi@0.8.0` (`@noble/hashes`, `@vanaheimr/cose@0.17.0`, `@vanaheimr/metrological-cbor@0.13.0`) |
 
 ### 6.3 Bewusste Einschränkungen, Architektur-Invarianten & Fail-Closed-Entscheidungen
 
@@ -268,14 +336,18 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 
 | Befehl | Skript | Zweck |
 |---|---|---|
-| `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`tsc --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (7 Suites / 44 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`) |
-| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **21 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 10 Pure-Logic-Schicht-C-/CTR-EV-Module (`60–95 %`) |
+| `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`node scripts/tsc.mjs --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (13 Suites / 101 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`). Die beiden `tests/*.browser.ts`-Suiten gehören nicht dazu; `npm run test:coverage:combined` führt sie in Chromium aus |
+| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **28 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 17 Schicht-C-/CTR-EV-Module (`60–100 %`) |
 | `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packt das reale `.tgz`, prüft eingebettetes `sourcesContent` in allen 43 `.js.map`-Dateien, kompiliert einen strikten `NodeNext`-Consumer (`skipLibCheck: false`) gegen alle Paket-Exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`) und führt ihn aus |
 | `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 187 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
 | `npm run verify:cross-os` | [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs) | Vergleicht `build-manifest.json`-Ausgaben über Linux, Windows und macOS (publizierte Dateien, unkomprimiertes `.tar` und `.tgz`-Digests) und erzeugt JSON- + Markdown-Berichte |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Erzeugt die Prüfsummendateien über den aktuellen Build-Stand ohne zweiten Build-Durchlauf |
-| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) per Root-Graph-Traversierung aus `package.json` und `package-lock.json` (mit `--out-dir` & `SOURCE_DATE_EPOCH`, SHA-512-Integrity-Hashes sowie vollständigem transitivem Runtime-/Optional-Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.22.2` und `@open-charging-cloud/wwcp-poi@0.7.0`) |
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Erzeugt deterministische SBOMs in **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) und **SPDX 2.3** (`artifacts/sbom.spdx.json`) per Root-Graph-Traversierung aus `package.json` und `package-lock.json` (mit `--out-dir` & `SOURCE_DATE_EPOCH`, SHA-512-Integrity-Hashes sowie vollständigem transitivem Runtime-/Optional-Abhängigkeitsgraph von `@open-charging-cloud/chargy-core@0.23.0` und `@open-charging-cloud/wwcp-poi@0.8.0`) |
 | `npm run sbom:validate` | [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | Validiert `artifacts/sbom.cdx.json` und `artifacts/sbom.spdx.json` **vollständig offline** gegen die SHA-256-gepinnten offiziellen Schemas in `schemas/` (optional `--remote` für Hash-geprüften Online-Abgleich) |
+| `npm run test:coverage:combined` | [`vitest.combined.config.ts`](../vitest.combined.config.ts) | Führt die V8-Coverage des Node- und des Chromium-Projekts zusammen und erzwingt zusätzlich zu den 28 Node-Gates die Browser-Schwellen (`src/trustStore.ts`, `src/livePOISession.ts`, `src/verificationReviewView.ts`, `src/measurementTrace.ts`, `src/verificationEvidence.ts`); berücksichtigt `CHARGY_CHROMIUM_PATH` |
+| `npm run test:installed` | [`scripts/test-installed-consumer.mjs`](../scripts/test-installed-consumer.mjs) | Prüft Manifest und SHA-512 des gepackten Releases, installiert das Tarball anschließend außerhalb des Arbeitsverzeichnisses mit deaktivierten Skripten und strikter Peer-Auflösung und verifiziert ESM-Importe, eine einzige gemeinsame POI-Installation sowie die Consumer-Verträge unter TypeScript 6 und 7 |
+| `npm run test:integration` | [`scripts/test-core-poi.mjs`](../scripts/test-core-poi.mjs) | Baut die SHA-gepinnten Geschwister-Checkouts von `ChargyCore.TS` und `WWCP_POI.TS` in einen verwerfbaren Arbeitsbereich, ohne sie zu verändern, und führt Typecheck, Lint, Asset-Abgleich, Coverage und den gepackten Consumer gegen genau diese Stände aus |
+| `npm run sbom:tree` | [`scripts/verify-installed-tree.mjs`](../scripts/verify-installed-tree.mjs) | Vergleicht beide SBOM-Abhängigkeitsgraphen mit dem installierten Produktivbaum (`npm ls --omit=dev --all`), einschließlich Abhängigkeitskanten und abwesender optionaler Plattform-Binärpakete (`artifacts/installed-tree.json`) |
 | `node scripts/test-archive.mjs` | [`scripts/test-archive.mjs`](../scripts/test-archive.mjs) | Führt IndexedDB-v1→v2-Migrations-, Paginierungs-, Integritäts- und Löschtests in Headless Chromium gegen das kompilierte `dist/sessionEvidenceStore.js` aus sowie den expliziten Transaktionsabbruch von `TrustStore.importAnchor` bei beschädigtem Datensatz und fehlgeschlagenem Schreiben gegen das kompilierte `dist/trustStore.js` |
 
 ### 7.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
@@ -287,7 +359,7 @@ Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) 
    - `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
    - `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über publizierte Dateien, `.tar` und `.tgz`)
    - Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c` & `sha512sum -c` über `SHA256SUMS.txt`, `SHA512SUMS.txt`, `TARBALL-SHA256SUMS.txt` und `TARBALL-SHA512SUMS.txt`
-   - `npm run test:coverage` (Durchsetzung aller 21 Per-File-Branch-Coverage-Gates)
+   - `npm run test:coverage` (Durchsetzung aller 28 Per-File-Branch-Coverage-Gates)
    - `node scripts/test-archive.mjs` (IndexedDB-v1→v2-Migration, Paginierung & Integrität sowie expliziter Transaktionsabbruch von `TrustStore.importAnchor`, in Headless Chromium gegen kompiliertes `dist/`)
    - Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Offline-Schema-Validierung mit `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
@@ -312,7 +384,7 @@ npm ci
 # 3. Vollständige Verifikation (Typprüfung, ESLint --max-warnings=0, Build, Vitest-Suite inkl. Security-Audit auf src/ & dist/)
 npm run verify
 
-# 4. Alle 21 Per-File-Branch-Coverage-Gates & gepackten Tarball-Consumer prüfen
+# 4. Alle 28 Per-File-Branch-Coverage-Gates & gepackten Tarball-Consumer prüfen
 npm run test:coverage
 npm run test:consumer
 
@@ -328,6 +400,7 @@ sha512sum -c artifacts/TARBALL-SHA512SUMS.txt
 # 7. Deterministische SBOMs (CycloneDX 1.6 & SPDX 2.3) erzeugen und offline gegen SHA-256-gepinnte Schemas validieren
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom
 npm run sbom:validate
+npm run sbom:tree
 ```
 
 Die resultierenden SHA-512-Werte von `dist/index.js`, `dist/measurementDetailsRenderer.js`, `dist/domHelpers.js`, `dist/sessionUIState.js` sowie dem gepackten `.tgz`-Tarball können direkt gegen die im Release-Protokoll bzw. in der Baumusterprüfbescheinigung dokumentierten Hashes abgeglichen werden.
@@ -358,7 +431,7 @@ Für eine objektive Audit-Bewertung werden bekannte Abgrenzungen, offene Ausbaup
 
 | Punkt | Aktueller Stand | Bewertung & Begründung |
 |---|---|---|
-| **Browser-/IndexedDB-UI-Orchestrierung in Schicht C (Experimental / WWCP-POI)** | Alle Schicht-A-Module (3/3), alle Schicht-B-Module (8/8) sowie die Pure-Logic-Module in Schicht C (`anchorKeyTrust`, `poiConsistencyView`, `sessionMeterKeyView`, `meterKeyProvenance`, `trustAnchorPreview`, `historicalSessionPanel`, `stationProofData`, `sessionPOIData`, `sessionPriceData`, `trustAnchorData`, `pricePublicationData`, `MemoryPOIObservedHistory`, `MemoryWitnessPolicy`) verfügen über direkte Vitest-Unit-Tests & erzwungene Branch-Coverage-Gates; interaktive IndexedDB-/DOM-Orchestrierungs-Panels (`trustManagement`, `trustStore`, `poiTrustContext`, `poiTrustLineage`, `sessionPOIPanel`, `stationProofPanel`, `sessionPricePanel`, `poiWitnessManagement`) werden weiterhin primär über Chromium-Archivtests (`scripts/test-archive.mjs`), Host-App-E2E-Tests und `@open-charging-cloud/wwcp-poi` abgedeckt | Alle betroffenen Orchestrierungs-Panels gehören strikt zu **Schicht C (Experimental)** und berühren weder den eichrechtlichen Kern (`ChargyCore.TS`) noch die eichrechtliche Anzeige (Schicht A). Ein Ausbau von Playwright-Browser-Tests für verbleibende Schicht-C-Panels ist für kommende Releases vorgesehen. |
+| **Abdeckung der Schicht C** | Die 14 Schwellen in [vitest.config.ts](../vitest.config.ts) betreffen ausgewählte Module. Der Chromium-Test prüft die Binärablage, Textmigration und Transaktionsabbrüche. Die Tests des gepackten Pakets erfassen weitere DOM-Fälle. | Die Coverage von Vitest enthält die separaten Node- und Browser-Läufe nicht. Interaktive Abläufe in Host-Anwendungen brauchen eigene Tests. |
 | **`savedAt` außerhalb der Content-ID in `SessionEvidenceStore`** | `sessionEvidenceId()` hasht `anchorPolicyId`, `evseId`, `sessionId`, `document` und `policySnapshot` — bewusst nicht `savedAt` | Ermöglicht Content-Adressierung/Deduplizierung identischer Sitzungsevidenz unabhängig vom Archivierungszeitpunkt; die eigentlichen Messzeitpunkte stehen signiert im `document`. Eine lokale Manipulation von `savedAt` beeinflusst daher nur die lokale Anzeigesortierung, nicht die Verifikation. |
 | **Unterschiedliche Klassifikation von `evidence-expired`** | `HistoricalSessionPanel` (historische Nachprüfung) stuft `evidence-expired` als `warning`, `SessionMeterKeyView` (aktuelle Live-Prüfung) als `invalid` ein | Bewusste fachliche Unterscheidung: Bei einer laufenden/aktuellen Prüfung ist abgelaufene Live-Evidenz unzulässig (`invalid`); bei einer historischen Nachprüfung älterer Ladevorgänge bleibt die kryptografische Signaturprüfung der Originalmesswerte relevant und wird als Warnung ausgewiesen. |
 | **Abhängigkeit von der Host-Shell (Schicht 3)** | `ChargyGUI.TS` stellt keine eigene CSP, keinen HTTP-Server und keine Electron-Main-Process-Sandbox bereit | Diese Schutzmaßnahmen gehören architektonisch in Schicht 3 (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`) und sind dort im Rahmen der jeweiligen Produktprüfung nachzuweisen. |

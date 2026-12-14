@@ -1,19 +1,15 @@
-import type { MeasurementCertificateTrust, MeasurementKeySource } from '@open-charging-cloud/wwcp-poi';
+import type { MeasurementCertificateTrust, MeasurementKeySource, VerifiedMeterKeyBinding } from '@open-charging-cloud/wwcp-poi';
 
 /**
- * The provenance facts that @open-charging-cloud/wwcp-poi 0.7.0 verifies for every measurement key
+ * The provenance facts that @open-charging-cloud/wwcp-poi verifies for every measurement key
  * (SPECIFICATION.md 14.1): which meter the key belongs to, and how far its X.509 certificate chain
  * was trusted. Both `VerifiedMeterKeyBinding` and `HistoricalMeterKeyBinding` satisfy this shape.
  */
-export interface MeterKeyProvenance {
-    readonly meterSource:      MeasurementKeySource;
-    readonly certificateTrust: MeasurementCertificateTrust;
-    readonly key: {
-        readonly certificateChain:       readonly string[];
-        readonly certificateThumbprints: readonly string[];
-        readonly certificateNotBefore?:  number;
-        readonly certificateNotAfter?:   number;
-    };
+type MeterKey = VerifiedMeterKeyBinding['key'];
+export interface MeterKeyProvenance extends Pick<VerifiedMeterKeyBinding, 'meterSource' | 'certificateTrust'> {
+    readonly key: Pick<MeterKey, 'certificateChain' | 'certificateThumbprints' | 'certificateNotBefore' | 'certificateNotAfter'> &
+                  Partial<Pick<MeterKey, 'algorithm' | 'canonicalId' | 'sourceFormat'>>;
+    readonly evidence?: Pick<VerifiedMeterKeyBinding['evidence'], 'verifiedAt' | 'validUntil'>;
 }
 
 /**
@@ -54,6 +50,18 @@ export function renderMeterKeyProvenance(binding:  MeterKeyProvenance,
         .setAttribute('data-meter-source', binding.meterSource);
     row(`${localize('poiMeterCertificateTrust')}: ${localize(certificateTrustLabelKeys[binding.certificateTrust])}`)
         .setAttribute('data-certificate-trust', binding.certificateTrust);
+
+    if (binding.key.algorithm)
+        row(`${localize('poiMeterKeyProfile')}: ${binding.key.algorithm}`)
+            .setAttribute('data-key-algorithm', binding.key.algorithm);
+    if (binding.key.sourceFormat === 'spki-der' && binding.key.canonicalId)
+        row(`${localize('poiMeterKeySPKI')}: ${binding.key.canonicalId}`)
+            .setAttribute('data-spki-sha256', binding.key.canonicalId);
+    if (binding.evidence) {
+        const { verifiedAt, validUntil } = binding.evidence;
+        row(`${localize('poiMeterLocalAuthorization')}: ` +
+            new Date(verifiedAt).toLocaleString(language) + ' – ' + new Date(validUntil).toLocaleString(language));
+    }
 
     if (binding.key.certificateChain.length > 0)
         row(`${localize('poiMeterCertificateChain')}: ${binding.key.certificateChain.length}`);

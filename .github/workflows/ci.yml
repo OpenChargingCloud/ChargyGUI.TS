@@ -86,6 +86,9 @@ jobs:
       - name: Verify reproducible two-pass build and generate checksums
         run: npm run verify:reproducible
 
+      - name: Install the release tarball in a clean consumer and check both TypeScript versions
+        run: npm run test:installed
+
       - name: Independently verify SHA-256 and SHA-512 checksum manifests
         run: |
           sha256sum -c artifacts/SHA256SUMS.txt
@@ -100,6 +103,10 @@ jobs:
         run: |
           npx playwright-core install --with-deps chromium --only-shell
           node scripts/test-archive.mjs
+          npm run test:consumer -- --browser
+
+      - name: Merge Node and Chromium coverage and enforce browser gates
+        run: npm run test:coverage:combined
 
       - name: Generate CycloneDX 1.6 and SPDX 2.3 SBOMs
         run: |
@@ -117,6 +124,9 @@ jobs:
       - name: Validate SBOMs against vendored SHA-256-pinned official schemas
         run: npm run sbom:validate
 
+      - name: Compare both SBOMs to installed production packages and edges
+        run: npm run sbom:tree
+
       - name: Audit production dependency tree
         run: npm audit --omit=dev --audit-level=high
 
@@ -128,12 +138,51 @@ jobs:
           path: |
             artifacts/sbom.cdx.json
             artifacts/sbom.spdx.json
+            artifacts/installed-tree.json
+            artifacts/combined-coverage/coverage-summary.json
             artifacts/SHA256SUMS.txt
             artifacts/SHA512SUMS.txt
             artifacts/TARBALL-SHA256SUMS.txt
             artifacts/TARBALL-SHA512SUMS.txt
             artifacts/build-manifest.json
             artifacts/*.tgz
+
+  pinned-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: gui
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: OpenChargingCloud/ChargyCore.TS
+          ref: 644cd3480c5f1ee21669bc982078ab2b7329fe9a
+          path: ChargyCore.TS
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: OpenChargingCloud/WWCP_POI.TS
+          ref: 20fdabe290f28de873733608017d7a7d95504f7c
+          path: WWCP_POI.TS
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '22.18'
+      - name: Build pinned sibling packages
+        run: |
+          npm ci --prefix WWCP_POI.TS --ignore-scripts
+          npm run build --prefix WWCP_POI.TS
+          npm ci --prefix ChargyCore.TS --ignore-scripts
+          npm run build --prefix ChargyCore.TS
+      - name: Verify the three packed libraries in Node and Chromium
+        working-directory: gui
+        run: |
+          npm ci
+          npx playwright-core install --with-deps chromium --only-shell
+          npm run test:consumer -- --browser ../WWCP_POI.TS/tests/vectors ../ChargyCore.TS/tests/fixtures
+          npm run test:integration -- --browser
 
   reproducible-build-matrix:
     # Builds and packs the release artifacts independently on Linux, Windows,

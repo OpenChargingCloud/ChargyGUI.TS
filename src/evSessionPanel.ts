@@ -84,7 +84,7 @@ export class EVSessionPanel {
 
     public render(
         session:            IChargingSession,
-        verificationResult: IEVSessionVerificationResult | undefined
+        verificationResult: IEVSessionVerificationResult | undefined = session.evVerificationResult
     ): void {
 
         clearElement(this.root);

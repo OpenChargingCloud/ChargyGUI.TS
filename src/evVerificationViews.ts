@@ -34,6 +34,7 @@ import {
     resolveI18NString,
     type IEVRenderOptions
 } from "./evLocalization.js";
+import { renderEVBalanceView } from "./evBalanceView.js";
 
 
 function statusIcon(status: EVVerificationStatus): string {
@@ -529,12 +530,27 @@ export function renderEVReconciliationView(
                 appendTextElement(dl, "dt", resolveEVLabel("evVehicleEnergy", options));
                 appendTextElement(dl, "dd", dir.evEnergy);
             }
-            const residualText = dir.declaredResidual ?? dir.difference;
-            if (residualText !== undefined) {
-                appendTextElement(dl, "dt", resolveEVLabel("evResidual", options));
-                appendTextElement(dl, "dd", residualText);
-            }
+            const field = (key: string, value: string | undefined): void => {
+                if (value === undefined) return;
+                appendTextElement(dl, "dt", resolveEVLabel(key, options));
+                appendTextElement(dl, "dd", value).setAttribute("data-field", key);
+            };
+            const verdict = (value: string): string => resolveEVLabel("evBalance_" + value, options);
+            field("evAuxiliaryEnergy", dir.evAuxiliaryEnergy);
+            field("evRawDifference", dir.difference);
+            field("evDeclaredResidual", dir.declaredResidual);
+            field("evResidual", dir.residual);
+            field("evUncertaintyBound", dir.uncertaintyBound);
+            if (dir.declaredVerdict) field("evDeclaredVerdict", verdict(dir.declaredVerdict));
+            if (dir.verdict) field("evBalanceVerdict", verdict(dir.verdict));
             card.appendChild(dl);
+            if (dir.findings.some(f => f.code === "RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED"))
+                appendTextElement(card, "p", resolveEVLabel("evUnsignedUncertainty", options));
+            if (dir.findings.some(f => f.code === "RECONCILIATION_UNRESOLVED"))
+                appendTextElement(card, "p", resolveEVLabel("evUnresolvedBalance", options));
+            appendFindingsList(card, dir.findings, options);
+            const balance = dir.metrology;
+            if (balance) card.appendChild(renderEVBalanceView(balance, doc, options));
             section.appendChild(card);
         };
 

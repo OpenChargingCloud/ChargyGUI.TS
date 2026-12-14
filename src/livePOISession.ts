@@ -1,5 +1,8 @@
+import { canPinPrice } from './poiVerification.js';
+import { sessionDimensions } from './sessionVerificationView.js';
 import {verifyLiveSessionAuthority,readLiveSessionDocument,verifyLiveSessionTransition,verifyHistoricalOCMFSession,readOCMFSessionPriceContext,compareOCMFPriceRates,collectDocumentPublicKeys,verifyDocumentSignaturesWithKeys} from '@open-charging-cloud/chargy-core';
 import type {Chargy,IChargingSession,ChargyInterfaces} from '@open-charging-cloud/chargy-core';
+import { ocmfSessionMaterial } from '@open-charging-cloud/chargy-core';
 import {prettyJSON,isObject,compareObservedVersions,toHex,hash,parseJSON,canonicalJSONBytes,HISTORICAL_METER_EVIDENCE_CONTEXT,parseHistoricalMeterEvidence} from '@open-charging-cloud/wwcp-poi';
 import type {VersionObservation,SessionPriceVerification} from '@open-charging-cloud/wwcp-poi';
 import type {SessionPOIEvidence} from './sessionPOIData.js';
@@ -17,7 +20,27 @@ export interface LivePOIState {
     pricePinned:boolean;
     expectedHistoryGeneration?:string;
 }
-export interface LivePOICheck {readonly stage:'waiting'|'start'|'charging'|'complete';readonly readingCount:number;readonly price?:SessionPriceVerification;readonly cpo:{readonly operatorId:string;readonly documents:number;readonly keyIds:readonly string[]};}
+export interface LivePOICheck {
+    readonly stage: 'waiting' | 'start' | 'charging' | 'complete';
+    /** Number of signed documents in the live envelope, retained for compatibility. */
+    readonly readingCount: number;
+    readonly measurementCount?: number;
+    readonly price?: SessionPriceVerification;
+    readonly cpo: { readonly operatorId: string; readonly documents: number; readonly keyIds: readonly string[] };
+}
+
+
+/** Presentation phase only. Key rotation may split one series into multiple historical checks. */
+export function liveSessionStage(session: IChargingSession): LivePOICheck['stage'] {
+    const series = session.measurements ?? [];
+    if (!series.some(m => m.values.length > 0)) return 'waiting';
+    if (sessionDimensions(session)?.completeness === 'complete') return 'complete';
+    const starting = series.every(({ values }) => {
+        const first = values[0];
+        return values.length === 1 && first && 'transaction' in first && first.transaction === 'B';
+    });
+    return starting ? 'start' : 'charging';
+}
 export function originalLiveInput(input:string|ChargyInterfaces.IFileInfo|readonly ChargyInterfaces.IFileInfo[]):string|undefined {
     const files:readonly (string|ChargyInterfaces.IFileInfo)[]=typeof input==='string'?[input]:Array.isArray(input)?input as readonly ChargyInterfaces.IFileInfo[]:[input as ChargyInterfaces.IFileInfo];
     for(const file of files){
@@ -83,13 +106,22 @@ export function prepareLivePOIState(text:string,incoming:readonly SessionPOIEvid
         ...(previous?.pricePinned!==true||old.priceEvidence===undefined?{}:{priceEvidence:old.priceEvidence,priceSource:old.priceSource})};
     if(merged===undefined)throw new Error('No live POI evidence');
     return {id:parsed.id,evseId:parsed.evseId,meterSerialNumber:parsed.meterSerialNumber,originals,authorityProofs:[...previous?.authorityProofs??[],next?.document?.text??old?.document?.text],readingCount:parsed.readings.length,priceChanged,
+        ...(previous?.expectedHistoryGeneration === undefined ? {} : { expectedHistoryGeneration: previous.expectedHistoryGeneration }),
         policyId:previous?.policyId??'',pricePinned:previous?.pricePinned??false,evidence:[{...merged,liveDocuments:originals}]};
 }
 
 /** UI/download orchestration only; the shared libraries authenticate every original document and price. */
 export async function checkLivePOISession(chargy:Chargy,service:POITrustService,state:LivePOIState,session:IChargingSession|undefined,signal:AbortSignal):Promise<LivePOICheck> {
+    signal.throwIfAborted();
     if(state.policyId==='')throw new Error('Select and authorize a local trust policy before accepting POI live updates');
     const evidence=state.evidence[0];if(evidence===undefined)throw new Error('Missing live evidence');
+    // Core may group readings by series. Compare exact original documents before recording any observations.
+    const envelope = readLiveSessionDocument(state.originals.at(-1) ?? '');
+    const documents = new Set(session ? ocmfSessionMaterial(session).documents : []);
+    if (envelope.id !== state.id || envelope.evseId !== state.evseId || envelope.meterSerialNumber !== state.meterSerialNumber ||
+        envelope.readings.length !== state.readingCount || documents.size !== state.readingCount ||
+        new Set(envelope.readings).size !== documents.size || envelope.readings.some(raw => !documents.has(raw)))
+        throw new Error('Original OCMF documents differ from the live envelope');
     const ticket=await service.beginObservations(state.policyId,true,signal),before=ticket.context;
     if(state.expectedHistoryGeneration!==undefined&&state.expectedHistoryGeneration!==ticket.generation)throw new Error('Version history was reset before reopening');signal.throwIfAborted();
     const knownHead=ticket.observed.heads[JSON.stringify(['live',state.id])],known=ticket.observed.points.find(point=>point.kind==='live'&&point.chain===state.id&&point.digest===knownHead?.digest);
@@ -100,9 +132,11 @@ export async function checkLivePOISession(chargy:Chargy,service:POITrustService,
         const parsed=readLiveSessionDocument(original),cpo=parsed.json['chargingStationOperator'] as Record<string,unknown>,proof=state.authorityProofs[index]??evidence.document?.text;
         if(proof===undefined||typeof cpo['@id']!=='string')throw new Error('A station proof is required to authorize the live envelope CPO');
         const authority=await service.verifyLiveDocumentKeys(state.policyId,parseJSON(proof),{evseId:state.evseId,operatorId:cpo['@id'],at:Date.parse(String(parsed.json['lastUpdated']))},signal);
+        signal.throwIfAborted();
         verifyLiveSessionAuthority(original,authority,state.originals[index-1]);operatorId=authority.operatorId;for(const key of authority.keys)cpoKeys.add(key.id);
     }
     let price:SessionPriceVerification|undefined,publicationPolicyRevision:string|undefined,stage:LivePOICheck['stage']='waiting';
+    let measurementCount = 0;
     if(session===undefined){
         if(state.readingCount!==0||evidence.document===undefined)throw new Error('No usable station proof for live preparation');
         await service.verifyMeterKey(state.policyId,parseJSON(evidence.document.text),{evseId:state.evseId,meterSerialNumber:state.meterSerialNumber,keyFormat:'spki-der'},signal);
@@ -121,33 +155,49 @@ export async function checkLivePOISession(chargy:Chargy,service:POITrustService,
             const priced=await service.verifySessionPriceEvidence(state.policyId,parseJSON(evidence.priceEvidence),subject,related,signal);
             publicationPolicyRevision=priced.publicationPolicyRevision;
             if(!priced.consistency.accepted)throw new Error('Price evidence contradicts locally observed versions');price=priced.price;
-            if(price.signatures!=='valid'||price.applicability!=='bound'||price.publication==='invalid')throw new Error('The fixed session price could not be verified');
+            if(!canPinPrice(price))throw new Error('The fixed session price could not be verified');
             const rates=compareOCMFPriceRates({...subject,tariffTexts:subject.allTariffTexts??subject.tariffTexts},price.selected?.rates);
             if(rates.status!=='rates-match')throw new Error('A signed live tariff text conflicts with the selected fixed gross rates or needs another profile');
         }
-        const transactions=readings.checks.flatMap(check=>(check.record?.chargingSessions??[]).flatMap(item=>(item.measurements??[]).flatMap(measurement=>measurement.values.map(value=>(value as {transaction?:string}).transaction))));
-        stage=transactions.includes('E')?'complete':state.readingCount===1?'start':'charging';
+        measurementCount = readings.measurementCount;
+        stage = liveSessionStage(session);
     }
     const after=await service.resolveHistorical(state.policyId);signal.throwIfAborted();
-    if(before.keyStatementDigest!==after.keyStatementDigest||before.requiredConsensus!==after.requiredConsensus||JSON.stringify(before.authorizedHolders)!==JSON.stringify(after.authorizedHolders)||after.evaluatedAt>before.validUntil)throw new Error('Live authorization changed during verification');
+    if(before.keyStatementDigest!==after.keyStatementDigest||before.requiredConsensus!==after.requiredConsensus||JSON.stringify(before.authorizedHolders)!==JSON.stringify(after.authorizedHolders)||after.evaluatedAt>=before.validUntil||after.evaluatedAt<before.evaluatedAt)throw new Error('Live authorization changed during verification');
     const pin=ticket.observed.points.find(point=>point.kind==='live'&&point.chain===state.id)??liveObservation(state.originals[0]??'');
     const points=state.originals.map(original=>liveObservation(original,pin));
     const {liveDocuments:_,...snapshot}=evidence;
+    if(publicationPolicyRevision!==undefined)await service.assertPublicationPolicy(publicationPolicyRevision);
+    service.assertActive(ticket,signal);
     const report=await service.recordObservations(ticket,points,'current',{signal,live:{chain:state.id,evidence:JSON.stringify(exportSessionPOIEvidence(snapshot))}});
     if(!report.accepted)throw new Error('Local live-version history rejected: '+report.issues.map(issue=>issue.code+': '+issue.detail).join('; '));
     if(publicationPolicyRevision!==undefined)await service.assertPublicationPolicy(publicationPolicyRevision);signal.throwIfAborted();
-    if(price?.applicability==='bound')state.pricePinned=true;
-    return {stage,readingCount:state.readingCount,cpo:{operatorId,documents:state.originals.length,keyIds:[...cpoKeys]},...(price===undefined?{}:{price})};
+    service.assertActive(ticket,signal);
+    if(price!==undefined)state.pricePinned=true;
+    return {stage,measurementCount,readingCount:state.readingCount,cpo:{operatorId,documents:state.originals.length,keyIds:[...cpoKeys]},...(price===undefined?{}:{price})};
 }
 
 /** Restore public evidence and revalidate the original chain; local key permission is supplied afresh by the caller. */
 export function restoreObservedLive(originals:readonly string[],evidenceText:string,policyId:string):LivePOIState {
-    const source=readSessionPOIEvidence(JSON.stringify({poiEvidence:JSON.parse(evidenceText) as unknown}));
-    let state:LivePOIState|undefined,priceChanged=false;const selected=source[0]?.priceEvidence;
+    const source = readSessionPOIEvidence(prettyJSON({ poiEvidence: parseJSON(evidenceText) }));
+    const saved = source[0];
+    if (source.length !== 1 || !saved || saved.error !== undefined ||
+        (saved.liveDocuments && JSON.stringify(saved.liveDocuments) !== JSON.stringify(originals)))
+        throw new Error('Invalid saved live evidence or original history');
+    let state: LivePOIState | undefined;
+    let selected: string | undefined;
     for(const original of originals){
         const own=readSessionPOIEvidence(original);
-        if((state?.readingCount??0)>0&&selected!==undefined&&own[0]?.priceEvidence!==undefined&&!sameSelectedPrice(selected,own[0].priceEvidence))priceChanged=true;
         state=prepareLivePOIState(original,state===undefined&&own.length===0?source:own,state);
+        // Reconstruct selection from the first priced reading, without carrying over authorization.
+        if (state.readingCount > 0 && selected === undefined) {
+            selected = state.evidence[0]?.priceEvidence;
+            state.pricePinned = selected !== undefined;
+        }
     }
-    if(state===undefined)throw new Error('No saved live originals');return {...state,evidence:source,policyId,priceChanged:state.priceChanged||priceChanged};
+    if (!state) throw new Error('No saved live originals');
+    if (saved.evseId !== state.evseId) throw new Error('Saved live evidence belongs to another EVSE');
+    if (selected !== undefined && (saved.priceEvidence === undefined || !sameSelectedPrice(selected, saved.priceEvidence)))
+        throw new Error('Saved live evidence differs from the original fixed price');
+    return { ...state, evidence: [{ ...saved, liveDocuments: state.originals }], policyId, pricePinned: false };
 }

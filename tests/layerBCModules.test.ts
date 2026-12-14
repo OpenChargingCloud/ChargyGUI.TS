@@ -520,7 +520,7 @@ describe("Layer B & C pure-logic modules", () => {
         // replaceSessionPOIEvidence & liveEVSEId
         const updated: SessionPOIEvidence = { evseId: "DE*POI*E1*1", sessionId: "S-1", archiveAudit: "v2" };
         const replaced = replaceSessionPOIEvidence([ev], updated, "S-1", 1);
-        expect(replaced).toEqual([updated]);
+        expect(replaced).toEqual([{ ...updated, sourceSha256: ev.sourceSha256 }]);
         expect(liveEVSEId(null)).toBeUndefined();
         expect(liveEVSEId({ EVSE: null })).toBeUndefined();
         expect(liveEVSEId({ EVSE: { "@id": "DE*POI*E1*1" } })).toBe("DE*POI*E1*1");

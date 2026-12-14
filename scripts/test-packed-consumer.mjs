@@ -2,6 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { rolldown } from "rolldown";
+import { testPackedRuntime } from "./test-packed-runtime.mjs";
 
 /**
  * Packs the real npm tarball, extracts it into an isolated consumer directory
@@ -12,6 +15,9 @@ import { fileURLToPath } from "node:url";
  */
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const browserTest = process.argv.includes("--browser");
+// The vector runner changes cwd to the extracted package.
+const [vectors, fixtures] = process.argv.slice(2).filter(arg => arg !== "--browser").map(arg => path.resolve(arg));
 const artifacts = path.join(root, "artifacts");
 mkdirSync(artifacts, { recursive: true });
 const consumer = mkdtempSync(path.join(artifacts, "packed-consumer-"));
@@ -65,10 +71,13 @@ try {
             throw new Error(`Packed source map dist/${mapFile} is missing embedded sourcesContent`);
     }
 
+    writeFileSync(path.join(consumer, "contracts.mts"), readFileSync(path.join(root, "scripts", "consumer-contracts.mts")));
     writeFileSync(path.join(consumer, "consumer.mts"), [
         'import {',
         '    escapeHTML,',
         '    EVSessionPanel,',
+        '    VerificationReview, renderVerificationReview, supportsVerificationEvidence,',
+        '    supportsLongTermReview, supportsCheckpointHistory, supportsArchiveCoverage,',
         '    pollTargetProblem,',
         '    reconcileDualCTRs,',
         '    renderDualCTRMergeView,',
@@ -84,6 +93,7 @@ try {
         'import validationRules from "@open-charging-cloud/chargy-gui/validationRules.json" with { type: "json" };',
         'import corePkg from "@open-charging-cloud/chargy-gui/core/package.json" with { type: "json" };',
         'import guiPkg from "@open-charging-cloud/chargy-gui/package.json" with { type: "json" };',
+        'expect(supportsLongTermReview() && supportsCheckpointHistory() && supportsArchiveCoverage(), "Long-term API missing");',
         '',
         'function expect(cond: boolean, message: string): void {',
         '    if (!cond) throw new Error(message);',
@@ -92,6 +102,7 @@ try {
         'expect(escapeHTML("<script>&") === "&lt;script&gt;&amp;", "escapeHTML failed");',
         'expect(typeof renderMeasurementDetails === "function", "renderMeasurementDetails missing");',
         'expect(typeof EVSessionPanel === "function", "EVSessionPanel missing");',
+        'expect(typeof VerificationReview.openPackage === "function" && typeof renderVerificationReview === "function" && supportsVerificationEvidence(), "Review API missing");',
         'expect(typeof renderDualCTRMergeView === "function", "renderDualCTRMergeView missing");',
         'expect(typeof reconcileDualCTRs === "function", "reconcileDualCTRs missing");',
         'expect(resolveI18NString({ en: "OK", de: "In Ordnung" }, "de-DE") === "In Ordnung", "resolveI18NString failed");',
@@ -117,18 +128,44 @@ try {
             target:            "ES2022",
             lib:               ["ES2022", "DOM", "DOM.Iterable"],
             strict:            true,
+            exactOptionalPropertyTypes: true,
+            noUncheckedIndexedAccess: true,
             skipLibCheck:      false,
             resolveJsonModule: true
         },
-        files: ["consumer.mts"]
+        files: ["consumer.mts", "contracts.mts"]
     }, null, 2) + "\n", "utf8");
 
-    execFileSync(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc")], {
+    // Keep the emitted declarations usable by TypeScript 6 consumers.
+    execFileSync(process.execPath, [createRequire(import.meta.url).resolve("typescript/bin/tsc"), "--noEmit"], {
+        cwd: consumer, stdio: "inherit"
+    });
+    execFileSync(process.execPath, [path.join(root, "scripts/tsc.mjs")], {
         cwd: consumer, stdio: "inherit"
     });
     execFileSync(process.execPath, ["consumer.mjs"], {
         cwd: consumer, stdio: "inherit"
     });
+
+    const entry = path.join(consumer, "browser.mjs");
+    writeFileSync(entry, [
+        'export { POITrustService, checkLivePOISession, VerificationReview, renderVerificationReview } from "@open-charging-cloud/chargy-gui";',
+        'export { TrustAnchor } from "@open-charging-cloud/chargy-gui/wwcp-poi";',
+        'export { createVerificationReport, createWWCPPOIEvidenceVerifier } from "@open-charging-cloud/chargy-gui";'
+    ].join("\n"));
+    const bundle = await rolldown({ input: entry, platform: 'browser', cwd: consumer });
+    try {
+        const { output } = await bundle.generate({ format: 'esm' });
+        const modules = new Set(output.flatMap(chunk => chunk.type === 'chunk' ? Object.keys(chunk.modules) : []));
+        const count = [...modules].filter(id => id.replaceAll('\\', '/').endsWith('/wwcp-poi/dist/index.js')).length;
+        if (count !== 1) throw new Error('Expected one WWCP/POI browser module, found ' + count);
+        console.log('Packed browser bundle verified');
+    } finally { await bundle.close(); }
+    await testPackedRuntime(consumer, vectors, browserTest, fixtures);
+    if (vectors) {
+        writeFileSync(path.join(consumer, 'vectors.mjs'), readFileSync(path.join(root, 'scripts', 'test-poi-vectors.mjs')));
+        execFileSync(process.execPath, ['vectors.mjs', vectors, ...(fixtures ? [fixtures] : [])], { cwd: consumer, stdio: 'inherit' });
+    }
 } finally {
     rmSync(consumer, { recursive: true, force: true });
 }

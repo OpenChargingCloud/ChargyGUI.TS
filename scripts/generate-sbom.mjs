@@ -93,6 +93,23 @@ function resolveLockPackagePath(parentPath, depName) {
     }
 }
 
+// Include peers present in the lockfile. Peers resolve next to the consumer, not inside it.
+function dependenciesOf(pkgPath, meta) {
+    const edges = [];
+    const peers = meta.peerDependencies ?? {};
+    const direct = meta.dependencies ?? {};
+    const optional = meta.optionalDependencies ?? {};
+    for (const name of [...new Set([...Object.keys(direct), ...Object.keys(optional), ...Object.keys(peers)])].sort()) {
+        const peer = !Object.hasOwn(direct, name) && !Object.hasOwn(optional, name);
+        const isOptional = Object.hasOwn(optional, name) || (peer && meta.peerDependenciesMeta?.[name]?.optional === true);
+        const parent = peer ? pkgPath.replace(/(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+$/, '') : pkgPath;
+        const target = resolveLockPackagePath(parent, name);
+        if (target) edges.push({ target, isOptional });
+        else if (!isOptional) throw new Error(`Missing required dependency ${name} of ${pkgPath}`);
+    }
+    return edges;
+}
+
 // Walk the runtime + optional dependency graph starting from the root package.json.
 // This ensures optional runtime dependencies (e.g. `pngjs`) are never dropped even
 // when npm marks them `devOptional: true` because a devDependency also references them.
@@ -128,12 +145,8 @@ for (const dep of Object.keys(pkg.optionalDependencies ?? {}).sort()) {
 while (queue.length > 0) {
     const { pkgPath, optional } = queue.shift();
     const { meta } = dereferenceLockMeta(pkgPath);
-    for (const dep of Object.keys(meta.dependencies ?? {}).sort()) {
-        enqueue(resolveLockPackagePath(pkgPath, dep), optional);
-    }
-    for (const dep of Object.keys(meta.optionalDependencies ?? {}).sort()) {
-        enqueue(resolveLockPackagePath(pkgPath, dep), true);
-    }
+    for (const { target, isOptional } of dependenciesOf(pkgPath, meta))
+        enqueue(target, optional || isOptional);
 }
 
 const runtimeEntries = [];
@@ -142,22 +155,11 @@ for (const [pkgPath, state] of reachable.entries()) {
     const name = meta.name ?? pkgPath.replace(/^.*node_modules\//, "");
 
     const resolvedDeps = [];
-    for (const dep of Object.keys(meta.dependencies ?? {}).sort()) {
-        const depPath = resolveLockPackagePath(pkgPath, dep);
-        if (depPath && reachable.has(depPath)) {
-            const { meta: depMeta } = dereferenceLockMeta(depPath);
-            const depName = depMeta.name ?? depPath.replace(/^.*node_modules\//, "");
-            resolvedDeps.push({ name: depName, version: depMeta.version, optional: false });
-        }
-    }
     const resolvedOptDeps = [];
-    for (const dep of Object.keys(meta.optionalDependencies ?? {}).sort()) {
-        const depPath = resolveLockPackagePath(pkgPath, dep);
-        if (depPath && reachable.has(depPath)) {
-            const { meta: depMeta } = dereferenceLockMeta(depPath);
-            const depName = depMeta.name ?? depPath.replace(/^.*node_modules\//, "");
-            resolvedOptDeps.push({ name: depName, version: depMeta.version, optional: true });
-        }
+    for (const { target, isOptional } of dependenciesOf(pkgPath, meta)) {
+        const { meta: depMeta } = dereferenceLockMeta(target);
+        const depName = depMeta.name ?? target.replace(/^.*node_modules\//, "");
+        (isOptional ? resolvedOptDeps : resolvedDeps).push({ name: depName, version: depMeta.version, optional: isOptional });
     }
 
     runtimeEntries.push({

@@ -179,14 +179,19 @@ export class TrustStore {
     }
 
     private async transaction<T>(name: string | readonly string[], mode: IDBTransactionMode,
-                                  run: (store: IDBObjectStore, result: (value: T) => void) => void,
+                                  run: (store: IDBObjectStore, result: (value: T) => void, fail: (error: unknown) => void) => void,
                                   signal?: AbortSignal): Promise<T> {
         const database = await this.open();
         signal?.throwIfAborted();
         return new Promise<T>((resolve, reject) => {
             const names = typeof name === 'string' ? [name] : [...name];
             const transaction = database.transaction(names, mode);
+            let failure: Error | undefined;
             const abort = (): void => { try { transaction.abort(); } catch { /* Already committed. */ } };
+            const fail = (error: unknown): void => {
+                failure = error instanceof Error ? error : new Error("Trust management operation failed");
+                abort();
+            };
             signal?.addEventListener("abort", abort, { once: true });
             let result: { value: T } | null = null;
             transaction.oncomplete = (): void => {
@@ -198,15 +203,14 @@ export class TrustStore {
             };
             transaction.onabort = (): void => {
                 signal?.removeEventListener("abort", abort);
-                reject(transaction.error ?? new Error("Trust management operation was aborted"));
+                reject(failure ?? transaction.error ?? new Error("Trust management operation was aborted"));
             };
             transaction.onerror = (): void => { reject(transaction.error ?? new Error("Trust management operation failed")); };
             try {
-                run(transaction.objectStore(names[0] ?? anchorsStore), value => { result = { value }; });
+                run(transaction.objectStore(names[0] ?? anchorsStore), value => { result = { value }; }, fail);
             }
             catch (error) {
-                transaction.abort();
-                reject(error instanceof Error ? error : new Error("Trust management operation failed"));
+                fail(error);
             }
         });
     }
@@ -273,7 +277,7 @@ export class TrustStore {
 
     /** A separate user action; import never calls this. Updating one key preserves concurrent decisions. */
     public async setKeyTrust(anchorId: string, keyId: string, trusted: boolean): Promise<void> {
-        return this.transaction(anchorsStore, "readwrite", (store, result) => {
+        return this.transaction(anchorsStore, "readwrite", (store, result, fail) => {
             const request = store.get(anchorId);
             request.onsuccess = (): void => {
                 try {
@@ -286,9 +290,7 @@ export class TrustStore {
                     store.put({ ...record, trustedKeys: trusted ? keys : keys.filter(key => key.id !== keyId) });
                     result(undefined);
                 }
-                catch {
-                    store.transaction.abort();
-                }
+                catch (error) { fail(error); }
             };
         });
     }
@@ -300,11 +302,11 @@ export class TrustStore {
             id: trustAnchorStorageId(anchor), qrCode: anchor.toQRCode(), sourceText,
             importedAt: new Date().toISOString(), ...(downloadedData === undefined ? {} : { downloadedData })
         };
-        return this.transaction(anchorsStore, "readwrite", (store, result) => {
+        return this.transaction(anchorsStore, "readwrite", (store, result, fail) => {
             const request = store.get(record.id);
             // A throwing request handler would leave the abort to the browser as an uncaught
-            // exception ("Uncaught exception in event handler."). Abort explicitly, as the other
-            // writes do: a corrupt existing record or a failed write (e.g. quota) saves nothing.
+            // exception ("Uncaught exception in event handler."). Abort explicitly and keep the
+            // cause: a corrupt existing record or a failed write (e.g. quota) saves nothing.
             request.onsuccess = (): void => {
                 try {
                     if (request.result !== undefined) {
@@ -320,9 +322,7 @@ export class TrustStore {
                         result("imported");
                     }
                 }
-                catch {
-                    store.transaction.abort();
-                }
+                catch (error) { fail(error); }
             };
         }, signal);
     }
@@ -336,7 +336,7 @@ export class TrustStore {
     /** Delete only the selected identity's policies, never every operator claiming the same network ID. */
     public async deleteRoamingNetwork(anchorPolicyIds: readonly string[]): Promise<number> {
         const selected = new Set(anchorPolicyIds);
-        return this.transaction([anchorsStore, stationProofsStore], "readwrite", (store, result) => {
+        return this.transaction([anchorsStore, stationProofsStore], "readwrite", (store, result, fail) => {
             const request = store.getAll();
             request.onsuccess = (): void => {
                 try {
@@ -348,9 +348,7 @@ export class TrustStore {
                     }
                     result(records.length);
                 }
-                catch {
-                    store.transaction.abort();
-                }
+                catch (error) { fail(error); }
             };
         });
     }
@@ -380,7 +378,7 @@ export class TrustStore {
             effectiveAnchorQRCode:proof.context.evidence.anchorQRCode,
             evseId: proof.evseId, ...proof.document, checkedAt: new Date(proof.context.evaluatedAt).toISOString()
         });
-        return this.transaction([anchorsStore, stationProofsStore], 'readwrite', (anchors, result) => {
+        return this.transaction([anchorsStore, stationProofsStore], 'readwrite', (anchors, result, fail) => {
             const parent = anchors.get(record.anchorPolicyId);
             parent.onsuccess = (): void => {
                 try {
@@ -393,10 +391,10 @@ export class TrustStore {
                             if (existing.result !== undefined) { readStationProof(existing.result); result('exists'); }
                             else { proofs.add(record); result('saved'); }
                         }
-                        catch { anchors.transaction.abort(); }
+                        catch (error) { fail(error); }
                     };
                 }
-                catch { anchors.transaction.abort(); }
+                catch (error) { fail(error); }
             };
         }, signal);
     }
@@ -404,7 +402,7 @@ export class TrustStore {
     public async listStationProofs(policyId: string, limit: number = 10): Promise<readonly StoredStationProof[]> {
         if (!Number.isInteger(limit) || limit < 1 || limit > 100)
             throw new Error('Invalid saved proof limit');
-        return this.transaction(stationProofsStore, 'readonly', (store, result) => {
+        return this.transaction(stationProofsStore, 'readonly', (store, result, fail) => {
             const records: StoredStationProof[] = [];
             const request = store.index('byPolicyTime').openCursor(proofPolicyRange(policyId), 'prev');
             request.onsuccess = (): void => {
@@ -414,7 +412,7 @@ export class TrustStore {
                     records.push(readStationProof(cursor.value));
                     cursor.continue();
                 }
-                catch { store.transaction.abort(); }
+                catch (error) { fail(error); }
             };
         });
     }

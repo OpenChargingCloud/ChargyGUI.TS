@@ -1,3 +1,4 @@
+import { verificationFailure } from './poiVerification.js';
 import {parseJSON,prettyJSON,isObject,SESSION_PRICE_EVIDENCE_CONTEXT} from '@open-charging-cloud/wwcp-poi';
 import type {JSONValue} from '@open-charging-cloud/wwcp-poi';
 import {pollTargetProblem} from './liveLinkTrust.js';
@@ -29,7 +30,10 @@ export async function loadSessionPriceEvidence<T>(sources:readonly string[],evse
                     priceStatements:Array.isArray(raw)?raw:isObject(raw)?raw['priceStatements']??null:null};
                 const checked=await verify({origin:'network',sourceURL,receivedAt:new Date().toISOString(),text:prettyJSON(body)});
                 controller.signal.throwIfAborted();return checked;
-            }catch(error){overall.signal.throwIfAborted();errors.push(sourceURL+': '+(error instanceof Error?error.message:String(error)));}
+            }catch(error){overall.signal.throwIfAborted();
+                const failure = verificationFailure(error);
+                if (failure.incomplete) throw error;
+                errors.push(sourceURL+': '+failure.detail);}
             finally{clearTimeout(timer);overall.signal.removeEventListener('abort',cancel);}
         }
     }finally{clearTimeout(deadline);options.signal.removeEventListener('abort',abort);}

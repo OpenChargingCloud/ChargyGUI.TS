@@ -1,3 +1,5 @@
+import { canPinPrice } from './poiVerification.js';
+import { renderCheckpointPolicy, renderPOIFailure } from './poiVerificationView.js';
 import {renderPOIConsistency} from './poiConsistencyView.js';
 import type {VersionComparison} from '@open-charging-cloud/wwcp-poi';
 import {isObject,prettyJSON,parseJSON,parseWitnessPublicationPolicy,WITNESS_PUBLICATION_POLICY_CONTEXT} from '@open-charging-cloud/wwcp-poi';
@@ -23,6 +25,7 @@ export class SessionPricePanel {
         private readonly localize:(key:string)=>string,private readonly language:string){root.className='sessionPrices';}
     public dispose():void {this.controller?.abort();this.controller=null;}
     public async open(policyId:string):Promise<void>{
+        const document = this.root.ownerDocument;
         this.dispose();this.root.replaceChildren();this.root.appendChild(document.createElement('h4')).textContent=this.localize('poiPriceTitle');
         if(policyId===''){this.root.appendChild(document.createElement('p')).textContent=this.localize('poiChoosePolicy');return;}
         const body=this.root.appendChild(document.createElement('div'));body.className='sessionPriceResult';body.dataset['state']='idle';body.setAttribute('role','status');
@@ -36,20 +39,26 @@ export class SessionPricePanel {
                 const checked=load?await this.actions.load(policyId,controller.signal):await this.actions.check(policyId,controller.signal);controller.signal.throwIfAborted();
                 this.render(body,checked,policyId,controller.signal);
             }catch(error){
-                if(controller.signal.aborted)return;body.replaceChildren();body.dataset['state']='invalid';body.appendChild(document.createElement('p')).textContent=this.localize('poiPriceFailed');
-                const details=body.appendChild(document.createElement('details'));details.appendChild(document.createElement('summary')).textContent=this.localize('poiDiagnostics');
-                details.appendChild(document.createElement('pre')).textContent=error instanceof Error?error.message:String(error);
+                if(controller.signal.aborted)return;body.replaceChildren();
+                renderPOIFailure(body, error, 'poiPriceFailed', this.localize, this.language);
             }finally{if(!controller.signal.aborted){button.disabled=false;button.textContent=this.localize(this.actions.hasEvidence?'poiPriceRecheck':'poiPriceLoad');}}
         };
         button.onclick=():void=>{void run(!this.actions.hasEvidence);};
         if(this.actions.hasEvidence)await run(false);else body.textContent=this.localize('poiPriceMissing');
     }
     private render(body:HTMLElement,checked:SessionPriceCheck,policyId:string,signal:AbortSignal):void {
+        const document = body.ownerDocument;
         const {price,start,rates,document:source}=checked;body.replaceChildren();
         const startOK=start.signaturesValid&&start.historicalAssociation==='rno-attested-at-reading-times';
         const bound=price.applicability==='bound'&&startOK;
-        body.dataset['state']=checked.consistency?.accepted===false||price.publicationBeforeStart==='invalid'?'invalid':bound&&rates.status==='rates-match'&&price.publication==='valid'&&start.status==='verified'&&!price.chainGaps?'valid':
-            price.signatures==='invalid'||price.applicability==='invalid'||price.publication==='invalid'||rates.status==='conflict'?'invalid':'warning';
+        const checkpoint = price.checkpointPolicy;
+        const invalid = checked.consistency?.accepted === false || price.publicationBeforeStart === 'invalid' ||
+            price.signatures === 'invalid' || price.applicability === 'invalid' || price.agreement === 'invalid' ||
+            price.customerConsent === 'invalid' || price.publication === 'invalid' || rates.status === 'conflict' ||
+            (checkpoint.required && !checkpoint.satisfied) || start.status === 'invalid-signature';
+        const verified = bound && rates.status === 'rates-match' && price.publication === 'valid' &&
+            start.status === 'verified' && canPinPrice(price);
+        body.dataset['state'] = invalid ? 'invalid' : verified ? 'valid' : 'warning';
         body.dataset['applicability']=price.applicability;body.dataset['publication']=price.publication;body.dataset['rates']=rates.status;
         const beforeStart=price.publicationBeforeStart==='witnessed-before-signed-start'&&startOK;
         body.dataset['beforeStart']=beforeStart?'witnessed':price.publicationBeforeStart==='invalid'?'invalid':'not-proven';
@@ -65,6 +74,17 @@ export class SessionPricePanel {
         if(start.status==='key-conflict')row('poiMeterKeyConflict','warning');
         row(rates.status==='rates-match'&&startOK?'poiPriceRatesMatch':rates.status==='conflict'?'poiPriceRatesConflict':'poiPriceRatesUnproven',rates.status==='rates-match'&&startOK?'valid':rates.status==='conflict'?'invalid':'warning');
         row(price.publication==='valid'?'poiPriceIncluded':price.publication==='invalid'?'poiPricePublicationInvalid':'poiPricePublicationMissing',price.publication==='valid'?'valid':price.publication==='invalid'?'invalid':'warning');
+        renderCheckpointPolicy(body, checkpoint, price.witnessedBy, this.language);
+        const consent = body.appendChild(document.createElement('p'));
+        consent.dataset['state'] = price.customerConsent === 'invalid' ? 'invalid' : price.customerConsent === 'not-proven' ? 'warning' : 'valid';
+        const de = this.language.startsWith('de');
+        const status = {
+            'not-proven': de ? 'nicht nachgewiesen' : 'not proven',
+            'invalid': de ? 'ungültig' : 'invalid',
+            'bilateral-receipt-verified': de ? 'beidseitig bestätigt' : 'bilateral receipt verified',
+            'driver-pinned-receipt-verified': de ? 'Fahrerbeleg bestätigt' : 'driver-pinned receipt verified'
+        };
+        consent.textContent = (de ? 'Kundenzustimmung · ' : 'Customer consent · ') + status[price.customerConsent];
         if(price.publication==='valid'&&!beforeStart)row(price.witnessedBy.length>0?'poiHistoryWitnessed':'poiHistoryWitnessMissing',price.witnessedBy.length>0?'valid':'warning');
         const publication=body.appendChild(document.createElement('section'));publication.className='poiPricePublication';publication.dataset['state']=beforeStart?'valid':price.publicationBeforeStart==='invalid'?'invalid':'warning';
         publication.appendChild(document.createElement('p')).textContent=(beforeStart?'✅ ':price.publicationBeforeStart==='invalid'?'❌ ':'⏳ ')+this.localize(beforeStart?'poiPublicationBeforeStart':price.publicationBeforeStart==='invalid'?'poiPublicationInvalid':'poiPublicationPending');
@@ -117,6 +137,8 @@ export class SessionPricePanel {
             details.appendChild(document.createElement('p')).textContent=this.localize('poiPriceDigest')+': '+selected.digest;
             const elements=details.appendChild(document.createElement('details'));elements.appendChild(document.createElement('summary')).textContent=this.localize('poiPriceElements');
             elements.appendChild(document.createElement('pre')).textContent=prettyJSON([...selected.elements]);}
+        if (price.reasonCodes.length > 0)
+            details.appendChild(document.createElement('p')).textContent = price.reasonCodes.join(' · ');
         for(const diagnostic of [...price.diagnostics,start.detail,rates.detail])details.appendChild(document.createElement('p')).textContent=diagnostic;
         const raw=details.appendChild(document.createElement('details'));raw.appendChild(document.createElement('summary')).textContent=this.localize('trustDataRawLabel');raw.appendChild(document.createElement('pre')).textContent=source.text;
         if(this.actions.save!==undefined){

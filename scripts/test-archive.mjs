@@ -19,6 +19,7 @@ async function bundleModule(input, plugins = []) {
     return chunk.code;
 }
 const module = { code: await bundleModule(entry) };
+const archiveModule = await bundleModule(path.join(rootDir, "dist", "evidenceArchiveStore.js"));
 // TrustStore and the TrustAnchor class it validates against must come from one bundle.
 const trustModule = await bundleModule(virtualTrust, [{
     name: "trust-store-test-entry",
@@ -26,17 +27,50 @@ const trustModule = await bundleModule(virtualTrust, [{
     load: id => id === virtualTrust ? `export { TrustStore, trustAnchorStorageId, trustDatabaseName } from ${JSON.stringify(trustEntry)};
 export { TrustAnchor } from "@open-charging-cloud/wwcp-poi";` : null
 }]);
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHARGY_CHROMIUM_PATH
+    ? { executablePath: process.env.CHARGY_CHROMIUM_PATH }
+    : {});
 try {
     const page = await browser.newPage();
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
-    await page.route("https://archive.test/**", route => route.request().url().endsWith("/trust.js")
+    await page.route("https://archive.test/**", route => route.request().url().endsWith("/binary.js")
+        ? route.fulfill({ contentType: "text/javascript", body: archiveModule })
+        : route.request().url().endsWith("/trust.js")
         ? route.fulfill({ contentType: "text/javascript", body: trustModule })
         : route.request().url().endsWith(".js")
         ? route.fulfill({ contentType: "text/javascript", body: module.code })
         : route.fulfill({ contentType: "text/html", body: "<title>Archive test</title>" }));
     await page.goto("https://archive.test/");
+    const binary = await page.evaluate(async () => {
+        const { EvidenceArchiveStore, evidenceArchiveDatabaseName } = await import("/binary.js");
+        const store = new EvidenceArchiveStore();
+        const bytes = new Uint8Array([0, 255, 1]);
+        const saving = store.save("vep", bytes);
+        bytes.fill(0);
+        const id = await saving;
+        const first = await store.load(id);
+        const secondId = await store.save("vepl", first);
+        first.fill(0);
+        const original = Array.from(await new EvidenceArchiveStore().load(id));
+        const count = (await store.list()).length;
+        await store.remove(secondId);
+        await new Promise((resolve, reject) => {
+            const open = globalThis.indexedDB.open(evidenceArchiveDatabaseName);
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+                const tx = open.result.transaction("archives", "readwrite");
+                tx.objectStore("archives").put(bytes, id);
+                tx.oncomplete = () => { open.result.close(); resolve(); };
+                tx.onabort = () => reject(tx.error);
+            };
+        });
+        let error;
+        try { await store.load(id); } catch (e) { error = e.message; }
+        return { original, count, removed: await store.load(secondId) === undefined, error };
+    });
+    assert.deepEqual(binary, { original: [0, 255, 1], count: 2, removed: true, error: "Stored evidence archive digest mismatch" });
+    console.log("Binary evidence archives preserve original bytes and detect corruption.");
     const result = await page.evaluate(async () => {
         const { SessionEvidenceStore, sessionEvidenceId, sessionEvidenceDatabaseName } = await import("/archive.js");
         const record = { anchorPolicyId: "policy", evseId: "EVSE", sessionId: "legacy", document: "original", policySnapshot: "{}" };
@@ -117,8 +151,8 @@ try {
             freshKept: ids.includes(trustAnchorStorageId(fresh)), quotaSaved: ids.includes(trustAnchorStorageId(full)) };
     });
     assert.deepEqual(trust, { first: "imported", again: "exists",
-        corrupt: { error: "Trust management operation was aborted" },
-        quota: { error: "Trust management operation was aborted" }, freshKept: true, quotaSaved: false });
+        corrupt: { error: "Invalid stored trust anchor" },
+        quota: { error: "Quota exhausted" }, freshKept: true, quotaSaved: false });
     assert.deepEqual(pageErrors, []);
     console.log("TrustStore import aborts explicitly on damaged records and failed writes (against compiled dist/).");
 } finally {

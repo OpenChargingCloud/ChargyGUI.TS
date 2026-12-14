@@ -3,6 +3,8 @@ import type { POIPublicKey } from '@open-charging-cloud/wwcp-poi';
 import { trustAnchorStorageId } from './trustStore.js';
 import type { TrustStore } from './trustStore.js';
 import { POITrustService } from './poiTrustContext.js';
+import { renderPOIFailure } from './poiVerificationView.js';
+import { renderSessionVerificationView, type SessionVerificationInput } from './sessionVerificationView.js';
 import { StationProofPanel } from './stationProofPanel.js';
 import type { SessionPOIEvidence } from './sessionPOIData.js';
 import type { ITransportAllowances } from './liveLinkTrust.js';
@@ -38,7 +40,7 @@ export class SessionPOIPanel {
         }, private readonly history?: HistoricalSessionActions,private readonly prices?:SessionPriceActions,private readonly live?:{
             readonly policyId:string;readonly priceChanged:boolean;readonly selected:(id:string)=>void;
             readonly check:(id:string,signal:AbortSignal)=>Promise<LivePOICheck>;
-        }) {
+        }, private readonly session?: SessionVerificationInput) {
         root.className = 'sessionPOI';
     }
 
@@ -58,6 +60,8 @@ export class SessionPOIPanel {
         const generation = ++this.generation;
         this.root.replaceChildren();
         this.root.appendChild(document.createElement('h3')).textContent = this.localize('poiSessionTitle');
+        if (this.session) this.root.appendChild(renderSessionVerificationView(this.session, this.root.ownerDocument,
+            { localize: this.localize, language: this.language }));
         if(observationsChanged){const notice=this.root.appendChild(document.createElement('p'));notice.className='poiObservedChangeNotice';notice.setAttribute('role','status');notice.textContent=this.localize('poiObservedChanged');}
         const status = this.root.appendChild(document.createElement('section'));
         status.className = 'sessionPOIStatus'; status.dataset['state'] = 'idle'; status.setAttribute('role', 'status');
@@ -79,10 +83,12 @@ export class SessionPOIPanel {
                 const fingerprints=authorityDetails.appendChild(document.createElement('div'));fingerprints.className='poiCPOKeyList';
                 for(const id of checked.cpo.keyIds)fingerprints.appendChild(renderSecurityFingerprint(id,this.localize));
                 live.appendChild(document.createElement('p')).textContent=this.localize('poiMeterDocumentCount')+': '+String(checked.readingCount);
+                if (checked.measurementCount !== undefined)
+                    live.appendChild(document.createElement('p')).textContent = this.localize('poiMeterReadingCount') + ' ' + String(checked.measurementCount);
                 if(this.live.priceChanged)live.appendChild(document.createElement('p')).textContent=this.localize('poiLivePriceChanged');
                 live.appendChild(document.createElement('p')).textContent=this.localize('poiLiveEnvelopeScope');
-            }catch(error){if(controller.signal.aborted||this.disposed)return;live.replaceChildren();live.dataset['state']='invalid';live.appendChild(document.createElement('p')).textContent=this.localize('poiLiveFailed');
-                const details=live.appendChild(document.createElement('details'));details.appendChild(document.createElement('summary')).textContent=this.localize('poiDiagnostics');details.appendChild(document.createElement('pre')).textContent=error instanceof Error?error.message:String(error);}
+            }catch(error){if(controller.signal.aborted||this.disposed)return;live.replaceChildren();
+                renderPOIFailure(live, error, 'poiLiveFailed', this.localize, this.language);}
         };
         const meter = this.root.appendChild(document.createElement('section'));
         meter.className = 'sessionMeterKey';

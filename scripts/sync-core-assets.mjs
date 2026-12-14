@@ -22,6 +22,15 @@ if (installedCore.version !== lockedCore) {
     process.exit(1);
 }
 
+const poi = "@open-charging-cloud/wwcp-poi";
+const installedPOI = JSON.parse(fs.readFileSync(require.resolve(poi + "/package.json"), "utf8"));
+const lockedPOI = lockfile.packages?.["node_modules/" + poi]?.version;
+if (installedPOI.version !== lockedPOI)
+    throw new Error(`Installed WWCP/POI ${installedPOI.version} differs from lockfile ${lockedPOI}`);
+const coreRequire = createRequire(require.resolve("@open-charging-cloud/chargy-core/package.json"));
+if (coreRequire.resolve(poi + "/package.json") !== require.resolve(poi + "/package.json"))
+    throw new Error("ChargyCore and ChargyGUI must resolve the same WWCP/POI instance");
+
 fs.mkdirSync(outDir, { recursive: true });
 
 for (const asset of ["i18n.json", "validationRules.json", "package.json"]) {
