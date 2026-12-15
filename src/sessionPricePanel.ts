@@ -71,6 +71,8 @@ export class SessionPricePanel {
         row(startOK?'poiPriceStartValid':'poiPriceStartUnproven',startOK?'valid':'invalid');
         const labels={bound:'poiPriceBound',unbound:'poiPriceUnbound',missing:'poiPriceNoApplicable',invalid:'poiPriceBindingInvalid',ambiguous:'poiPriceAmbiguous',unsupported:'poiPriceUnsupported'};
         row(bound?'poiPriceBound':price.applicability==='bound'?'poiPriceUnbound':labels[price.applicability],bound?'valid':price.applicability==='invalid'?'invalid':'warning');
+        // An invalid agreement makes the whole result invalid, so it needs a line of its own.
+        if(price.agreement==='invalid')row('poiPriceAgreementInvalid','invalid');
         if(start.status==='key-conflict')row('poiMeterKeyConflict','warning');
         row(rates.status==='rates-match'&&startOK?'poiPriceRatesMatch':rates.status==='conflict'?'poiPriceRatesConflict':'poiPriceRatesUnproven',rates.status==='rates-match'&&startOK?'valid':rates.status==='conflict'?'invalid':'warning');
         row(price.publication==='valid'?'poiPriceIncluded':price.publication==='invalid'?'poiPricePublicationInvalid':'poiPricePublicationMissing',price.publication==='valid'?'valid':price.publication==='invalid'?'invalid':'warning');

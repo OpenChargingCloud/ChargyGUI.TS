@@ -9,6 +9,21 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The session price panel says why an invalid price agreement makes the
+  result invalid** ([`src/sessionPricePanel.ts`](src/sessionPricePanel.ts)):
+  since WWCP/POI 0.8.0 an offer that expired before the charging start has
+  `agreement: 'invalid'`, which already turned the whole result invalid, but
+  no line of the panel named it; users saw "invalid" above lines that were all
+  pending. An invalid agreement now gets its own ❌ line. Valid and missing
+  agreements are shown as before.
+
+### Added
+
+- One localization key a host application supplies: `poiPriceAgreementInvalid`.
+  As with earlier keys, an unlocalized key falls back to its own identifier.
+
 
 ## [0.8.0] - 2026-12-15
 
