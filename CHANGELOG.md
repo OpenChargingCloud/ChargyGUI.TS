@@ -10,7 +10,7 @@ versions and are always listed first below.
 ## [Unreleased]
 
 
-## [0.8.0] - 2026-12-14
+## [0.8.0] - 2026-12-15
 
 ### Security
 
@@ -40,6 +40,9 @@ versions and are always listed first below.
   calculated results. Exercise the signed EV fixture in Node and Chromium.
 - Build with TypeScript 7.0.2 and check the packed declarations with both
   6.0.3 and 7.0.2. Keep 6.0.3 for the TypeScript ESLint parser.
+- Update `typescript-eslint` to 8.76.0 (development only). It still requires
+  TypeScript `>=4.8.4 <6.1.0`, so `npm outdated` keeps reporting TypeScript
+  7.0.2 as the latest release on purpose.
 - Require `@noble/hashes` 2.5.0 or later within v2. Update the DOM test
   environment, Node types, ESLint, Playwright Core, rimraf and Rolldown.
 - Test the npm releases and corresponding source commits. Preserve the price failure and the

@@ -157,7 +157,7 @@ replay reproduced the report.
 Build and type checks use TypeScript 7.0.2 via [scripts/tsc.mjs](scripts/tsc.mjs).
 Use the npm scripts to select the compiler explicitly. Both versions install
 a binary named `tsc`. TypeScript 6.0.3 supplies the compiler API required by
-`typescript-eslint` 8.75.0. The packed consumer checks the public declarations
+`typescript-eslint` 8.76.0. The packed consumer checks the public declarations
 with both versions and runs the JavaScript emitted by TypeScript 7.
 Install optional dependencies so npm selects the native compiler for your platform.
 
