@@ -193,11 +193,11 @@ it('shows what will be signed before signing, then sends and checks the service 
     const changes: VerificationReview[] = [];
     const root = renderVerificationReview(review, document, {
         replayOptions: () => ({ trust: { allowUnsigned: true } }),
-        endorse: async context => {
+        endorse: context => {
             const draft = { role: 'officer' as const, authority: 'Eichamt', reference: 'AZ 4711/2026' };
-            previews.push(renderEndorsementPreview(await context.preview(draft), document,
+            previews.push(renderEndorsementPreview(context.preview(draft), document,
                 { language: 'en', signer: 'Smartcard' }));
-            return { ...draft, key: officer };
+            return Promise.resolve({ ...draft, key: officer });
         },
         onChange: next => { changes.push(next); }
     });
@@ -241,10 +241,10 @@ it('shows what will be signed before signing, then sends and checks the service 
             // appends its endorsement to the chain it received, so earlier signatures survive.
             const vep = extractOriginalEvidencePackage(request.evidence);
             const replay = await reproduceEvidencePackage(vep, { trust: { allowUnsigned: true } });
-            if (!replay.findingsMatch) return { outcome: 'refused', differences: replay.differences };
-            return { outcome: 'endorsed', evidence: appendEvidenceEndorsement(request.evidence,
+            // Its own report travels with the endorsement, so a refusal explains itself.
+            return { outcome: 'answered', evidence: appendEvidenceEndorsement(request.evidence,
                 createEvidenceEndorsement(request.evidence, { role: 'service', statement: 'replayed', reproduction: replay },
-                    serviceKey)) };
+                    serviceKey), replay.actualReport) };
         }
     });
     expect(result.signature).toBe('verified');

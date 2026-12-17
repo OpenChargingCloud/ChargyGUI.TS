@@ -14,8 +14,10 @@ const doc = new DOMImplementation().createHTMLDocument('Service') as unknown as 
 const data = readFileSync(new URL('./fixtures/signed-negative-scale.alfen', import.meta.url));
 const file = { name: 'signed.alfen', data: Uint8Array.from(data) };
 const key = (n: number): CoseKey => CoseKey.fromPrivateScalar(CoseCurves.P384, new Uint8Array(48).fill(n), { algorithm: CoseAlgorithms.ES384 });
-const serviceKey = key(7), otherKey = key(11), timeKey = key(4), manifestKey = key(5);
+const serviceKey = key(7), otherKey = key(11), timeKey = key(4);
 const unsigned = { allowUnsigned: true };
+/** Stands in for the signed release manifest the service compares the claimed identity with. */
+const releaseReference = new TextEncoder().encode('{"releases":["ChargyWebApp 1.6.0"]}');
 
 /** The identity the WebApp claims about itself. Never verified by the app or the GUI. */
 const application: core.IApplicationIdentityInput = {
@@ -32,27 +34,57 @@ const serviceIdentity: core.IApplicationIdentityInput = {
 const review = await VerificationReview.create([file], { application,
     verification: { createdAt: new Date(Date.UTC(2026, 11, 16)) } }, unsigned);
 
+/** A policy of its own makes the service's report differ, so it signs a refusal instead of a confirmation. */
+const deviating: core.IValidationRules = {
+    chargingSession: { totalEnergy: { level: core.WarningLevel.low, rule: ['>', '1', 'kWh'] } }
+};
+
+interface ServiceOptions {
+    readonly signer?: CoseKey;
+    readonly verification?: core.IVerificationReportOptions;
+    /** Store the service's own replayed report beside its endorsement, as Core 0.24.0 does. */
+    readonly storeReport?: boolean;
+    readonly checkIdentity?: boolean;
+}
+
 /**
- * Stand-in for the verification service of package 6, with ChargyCore.TS instead of ChargyCore.NET:
- * it replays the submitted bytes with its own policy and signs only when the findings match.
+ * Stand-in for the verification service of package 6, with ChargyCore.TS instead of ChargyCore.NET.
+ * Since 0.24.0 it signs a refusal as well: the endorsement then records `findingsMatch: false` and
+ * binds its own report, which travels in the chain.
  */
-async function serviceReply(submitted: Uint8Array, signer: CoseKey = serviceKey, round = false,
-                            trust: core.IEvidencePackageTrust = unsigned): Promise<ServiceResponse> {
-    // A chain cannot be replayed directly, and a signed manifest is not covered by `allowUnsigned`:
-    // the service extracts the package first and needs the manifest signer's key for a signed one.
-    const replay = await core.reproduceEvidencePackage(core.extractOriginalEvidencePackage(submitted), { trust });
-    if (!replay.findingsMatch || !replay.policyMatches)
-        return { outcome: 'refused', differences: replay.differences, truncated: replay.truncated };
-    const endorsement = core.createEvidenceEndorsement(submitted, { role: 'service', statement: 'replayed',
-        reproduction: replay, application: serviceIdentity }, signer);
-    let chain = core.appendEvidenceEndorsement(submitted, endorsement);
-    // D2: the service fetches the timestamp right after it signs. A serial timestamp carries no quorum.
-    if (round) {
-        const request = core.createTimeRoundRequest(chain);
-        chain = core.appendTimeRound(chain, request, [core.signTimeRound(request, Date.UTC(2027, 0, 1), 1000, timeKey)]);
-    } else chain = core.appendEvidenceTimestamp(chain, core.signEvidenceTimeRequest(
-        core.createEvidenceTimeRequest(chain), Date.UTC(2027, 0, 1), timeKey));
-    return { outcome: 'endorsed', evidence: chain };
+async function serviceReply(submitted: Uint8Array, options: ServiceOptions = {}): Promise<ServiceResponse> {
+    const { signer = serviceKey, storeReport = true, checkIdentity = true } = options;
+    // A chain cannot be replayed directly: the service extracts the package and appends to what it got.
+    const replay = await core.reproduceEvidencePackage(core.extractOriginalEvidencePackage(submitted), {
+        trust: unsigned, ...(options.verification ? { verification: options.verification } : {})
+    });
+    const endorsement = core.createEvidenceEndorsement(submitted, {
+        role: 'service', statement: 'replayed', reproduction: replay, application: serviceIdentity,
+        authority: 'Example Open Source Services',
+        ...(checkIdentity ? { applicationCheck: { result: 'knownRelease' as const, reference: releaseReference } } : {})
+    }, signer);
+    const chain = storeReport
+        ? core.appendEvidenceEndorsement(submitted, endorsement, replay.actualReport)
+        : core.appendEvidenceEndorsement(submitted, endorsement);
+    // A time round, not a serial timestamp: only a round gives quorum evidence and can hold RFC 3161.
+    const request = core.createTimeRoundRequest(chain);
+    return { outcome: 'answered',
+        evidence: core.appendTimeRound(chain, request, [core.signTimeRound(request, Date.UTC(2027, 0, 1), 1000, timeKey)]) };
+}
+
+/** The time services of the host. An unsigned package needs a quorum and yields report v4. */
+function timeServices(): core.LongTermVerificationOptionsV4 {
+    return {
+        trust: { allowUnsigned: true }, evaluatedAt: Date.UTC(2027, 5, 1), history: { bindings: [] },
+        timeAuthorities: [timeKey.publicKey()],
+        policy: { id: 'test', version: 1, keys: [], algorithms: [
+            { algorithm: 'ES384', validFrom: 0, deprecatedFrom: null, forbiddenFrom: null },
+            { algorithm: 'SHA-384', validFrom: 0, deprecatedFrom: null, forbiddenFrom: null },
+            { algorithm: 'SHA-512', validFrom: 0, deprecatedFrom: null, forbiddenFrom: null }
+        ] },
+        timeQuorum: { required: 1, maxUncertaintyMs: 60000,
+            authorities: [{ keyId: core.longTermKeyId(timeKey.publicKey()), holder: 'PTB' }] }
+    };
 }
 
 function config(send: IVerificationServiceConfig['send'],
@@ -92,28 +124,35 @@ describe('Verification service flow', () => {
         expect(result.samePackage).toBe(true);
         expect(result.fingerprint).toBe(core.longTermKeyId(serviceKey.publicKey()));
         expect(result.signedBy).toBe(result.fingerprint);
-        expect(result.claim).toMatchObject({ role: 'service', statement: 'replayed', replay: {
-            findingsMatch: true, policyMatches: true, manifestSignature: 'unsigned',
-            implementation: { name: '@open-charging-cloud/chargy-core', version: '0.24.0' },
-            application: { application: { name: 'ChargyVerificationService' } } } });
+        expect(result.claim).toMatchObject({ role: 'service', statement: 'replayed',
+            packageDigest: 'SHA-512:' + review.packageSha512,
+            applicationCheck: { result: 'knownRelease', reference: expect.stringMatching(/^SHA-512:[0-9a-f]+$/u) as string },
+            replay: {
+                findingsMatch: true, policyMatches: true, manifestSignature: 'unsigned',
+                archivedPolicyDigest: expect.stringMatching(/^SHA-256:[0-9a-f]{64}$/u) as string,
+                originalReportDigest: expect.stringMatching(/^SHA-256:[0-9a-f]{64}$/u) as string,
+                implementation: { name: '@open-charging-cloud/chargy-core', version: '0.24.0' },
+                application: { application: { name: 'ChargyVerificationService' } } } });
+        // A confirmation stores the service's report too; its findings simply do not differ.
+        expect(result.report).not.toBeNull();
+        expect(result.differences).toEqual([]);
         const signed = result.review;
         if (!signed) throw new Error('Missing adopted review');
         // The run never changes: same report, same package, only the chain around it grew.
         expect(signed.report).toBe(review.report);
         expect(signed.exportFile('vep')).toEqual(review.exportFile('vep'));
-        expect(signed.chain).toEqual({ timestamps: 1, endorsements: 1, timeRounds: false });
-        expect(result.time).toBeNull();
-        expect(result.timeError).toBeNull();
+        expect(signed.chain).toEqual({ timestamps: null, endorsements: 1, timeRounds: true });
     });
 
     test('reports an unknown key, a chain around other bytes and a transport failure', async () => {
-        const foreign = await submitForEndorsement(review, config(s => serviceReply(s.evidence, otherKey)));
+        const foreign = await submitForEndorsement(review, config(s => serviceReply(s.evidence, { signer: otherKey })));
         expect(foreign).toMatchObject({ outcome: 'endorsed', signature: 'unknownSigner', samePackage: true });
         expect(foreign.signedBy).not.toBe(foreign.fingerprint);
 
         const other = await VerificationReview.create([file], { verification: { createdAt: new Date(Date.UTC(2026, 0, 1)) } }, unsigned);
-        const swapped = await submitForEndorsement(review, config(() => serviceReply(other.exportFile('vep').data)));
-        expect(swapped).toMatchObject({ outcome: 'endorsed', signature: 'missing', samePackage: false, review: null });
+        const swapped = await submitForEndorsement(review,
+            config(() => serviceReply(other.exportFile('vep').data, { checkIdentity: false })));
+        expect(swapped).toMatchObject({ outcome: 'failed', signature: 'missing', samePackage: false, review: null });
         expect(swapped.reason).toMatch(/different evidence package/u);
 
         const failed = await submitForEndorsement(review, config(() =>
@@ -121,42 +160,35 @@ describe('Verification service flow', () => {
         expect(failed).toMatchObject({ outcome: 'failed', signature: 'missing', review: null, reason: 'Service unreachable' });
     });
 
-    test('keeps a refusal unsigned and passes the differences through unchanged', async () => {
-        const differences = ['/sessions/0/measurements/0/readings/0/energy', '/invalidDataSetCount'];
-        const refused = await submitForEndorsement(review, config(() =>
-            Promise.resolve({ outcome: 'refused', differences, truncated: true, reason: 'findings differ' })));
-        expect(refused).toMatchObject({ outcome: 'refused', signature: 'missing', review: null,
-            differences, truncated: true, reason: 'findings differ' });
+    test('shows a signed refusal as a refusal and recomputes the differences from the stored report', async () => {
+        const refused = await submitForEndorsement(review,
+            config(s => serviceReply(s.evidence, { verification: { validationRules: deviating } })));
+        // The refusal is authenticated: the signature verifies, only the findings do not match.
+        expect(refused.outcome).toBe('refused');
+        expect(refused.signature).toBe('verified');
+        expect(refused.claim?.replay?.findingsMatch).toBe(false);
+        expect(refused.report).not.toBeNull();
+        expect(refused.differences.length).toBeGreaterThan(0);
+        expect(refused.differences).toContain('/policySha256');
+        expect(refused.truncated).toBe(false);
+        // The chain is adopted all the same: it carries the service's statement about these bytes.
+        expect(refused.review?.chain?.endorsements).toBe(1);
+
+        // Without the stored report the GUI has nothing to recompute from and says so instead of guessing.
+        const bare = await submitForEndorsement(review, config(s =>
+            serviceReply(s.evidence, { verification: { validationRules: deviating }, storeReport: false })));
+        expect(bare).toMatchObject({ outcome: 'refused', signature: 'verified', report: null, differences: [] });
     });
 
-    test('checks the timestamp against the configured time services only where Core can', async () => {
-        const signedReview = await VerificationReview.create([file], { verification: { createdAt: new Date(Date.UTC(2026, 11, 16)) },
-            signing: { manifestKey } }, { trustedManifestSigner: manifestKey.publicKey() });
-        const trust = { trustedManifestSigner: manifestKey.publicKey() };
-        const timeServices = (): core.LongTermVerificationOptionsV3 => ({
-            trust, evaluatedAt: Date.UTC(2027, 5, 1), history: { bindings: [] }, timeAuthorities: [timeKey.publicKey()],
-            policy: { id: 'test', version: 1, keys: [],
-                algorithms: [{ algorithm: 'ES384', validFrom: 0, deprecatedFrom: null, forbiddenFrom: null }] },
-            timeQuorum: { required: 1, maxUncertaintyMs: 60000,
-                authorities: [{ keyId: core.longTermKeyId(timeKey.publicKey()), holder: 'PTB' }] }
-        });
-        const inRound = await submitForEndorsement(signedReview,
-            config(s => serviceReply(s.evidence, serviceKey, true, trust), { timeServices }));
-        expect(inRound.signature).toBe('verified');
-        expect(inRound.timeError).toBeNull();
-        expect(inRound.time?.timeRounds).toHaveLength(1);
-        expect(inRound.time?.preservation).toBeTypeOf('string');
-
-        // A package from a browser is unsigned, and Core's long-term check refuses it either way.
-        // The view therefore reports the timestamp as unchecked, never as checked. Gap, not a pass.
-        const unsignedTime = await submitForEndorsement(review, config(s => serviceReply(s.evidence, serviceKey, true), {
-            timeServices: () => ({ ...timeServices(), trust: unsigned }) }));
-        expect(unsignedTime.signature).toBe('verified');
-        expect(unsignedTime.time).toBeNull();
-        expect(unsignedTime.timeError).toMatch(/requires a trusted manifest signer/u);
-        const pinned = await submitForEndorsement(review, config(s => serviceReply(s.evidence, serviceKey, true), { timeServices }));
-        expect(pinned.time).toBeNull();
-        expect(pinned.timeError).toMatch(/Missing VEP signature/u);
+    test('checks the time round of an unsigned package against the configured time services', async () => {
+        const result = await submitForEndorsement(review, config(s => serviceReply(s.evidence), { timeServices }));
+        expect(result.signature).toBe('verified');
+        expect(result.timeError).toBeNull();
+        // Report v4: a package from a browser has no manifest signature to assess, but its bytes can be dated.
+        expect(result.time?.['@context']).toBe(core.longTermReportContextV4);
+        expect(result.time?.manifest).toBeNull();
+        expect(result.time?.timeRounds).toHaveLength(1);
+        expect(result.time?.preservation).toBeTypeOf('string');
     });
 
     test('refuses an answer that dropped a signature sent with the package', async () => {
@@ -172,13 +204,13 @@ describe('Verification service flow', () => {
         // A service that replies with a chain around the bare package loses the officer's signature.
         const dropped = await submitForEndorsement(signedFirst,
             config(() => serviceReply(review.exportFile('vep').data)));
-        expect(dropped).toMatchObject({ outcome: 'endorsed', signature: 'missing', review: null });
+        expect(dropped).toMatchObject({ outcome: 'failed', signature: 'missing', review: null });
         expect(dropped.reason).toMatch(/dropped signatures/u);
     });
 
     test('assesses a chain that arrives through another route', async () => {
         const response = await serviceReply(review.exportFile('vep').data);
-        if (response.outcome !== 'endorsed') throw new Error('Expected an endorsed response');
+        if (response.outcome !== 'answered') throw new Error('Expected an answer of the service');
         const result = await assessServiceEndorsement(review, response.evidence, config(() => {
             throw new Error('The transport must not be used');
         }));
@@ -203,6 +235,8 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(text).toContain('https://verify.example/v1/packages');
         expect(text).toContain(de ? 'Nachrechnung und Signatur' : 'Replay and signature');
         expect(text).toContain(de ? 'automatische Löschung gibt es vorerst nicht' : 'no automatic deletion');
+        // D6 also has to say what comes back, now that a refusal is signed as well.
+        expect(text).toContain(de ? 'signierte Ablehnung' : 'signed refusal');
         expect(text).toContain(fingerprintGroups(fingerprint));
         expect(text).toContain('signed.alfen');
         expect(section(notice, 'submissionIdentity').textContent).toContain(de ? 'Nichts davon ist geprüft' : 'Nothing here is verified');
@@ -228,34 +262,42 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(text).toContain(de ? 'der hinterlegte Schlüssel' : 'the pinned key');
         expect(text).toContain('@open-charging-cloud/chargy-core 0.24.0');
         expect(text).toContain('ChargyVerificationService 0.1.0');
+        // The identity check is a claim of the service, never a verified property of the package.
+        expect(text).toContain(de ? 'nach Angabe des Dienstes' : 'as it claims');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'Erklärung eines Dritten' : 'statement of a third party');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'nie gültiger' : 'never makes the package more valid');
         expect(section(view, 'serviceTimestamp').textContent).toContain(de ? 'keine Zeitdienste konfiguriert' : 'no time services are configured');
     });
 
-    test('labels a refusal, an unknown key and a missing signature clearly', async () => {
-        const refused = await submitForEndorsement(review, config(() => Promise.resolve({ outcome: 'refused',
-            differences: ['/sessions/0/measurements/0/readings/0/energy'], reason: '<img src=x>findings differ' })));
+    test('labels a signed refusal as a refusal, never as a confirmation', async () => {
+        const refused = await submitForEndorsement(review,
+            config(s => serviceReply(s.evidence, { verification: { validationRules: deviating } })));
         const view = renderVerificationServiceResult(refused, 'GraphDefined GmbH', doc, { language });
         expect(view.getAttribute('data-signed')).toBe('no');
-        expect(view.textContent).toContain(de ? 'ohne Signatur des Prüfdienstes' : 'without a service signature');
-        expect(view.textContent).toContain('<img src=x>findings differ');
-        expect(view.getElementsByTagName('img').length).toBe(0);
+        expect(view.getAttribute('data-outcome')).toBe('refused');
+        expect(view.getAttribute('data-signature')).toBe('verified');
+        expect(view.textContent).toContain(de ? 'Ablehnung signiert' : 'signed a refusal');
         const differences = section(view, 'serviceDifferences').textContent;
-        expect(differences).toContain('/sessions/0/measurements/0/readings/0/energy');
-        expect(differences).toContain(de ? 'ebenfalls nicht signiert' : 'not signed either');
-        expect(section(view, 'serviceTimestamp').textContent).toContain(de ? 'Ohne Signatur' : 'Without a signature');
-        expect(section(view, 'serviceLimits').textContent).toContain(de ? 'Ohne Senden des Pakets' : 'no signature without sending');
+        expect(differences).toContain('/policySha256');
+        expect(differences).toContain(de ? 'hier aus diesem Bericht neu berechnet' : 'recomputed from that report here');
+        expect(section(view, 'serviceLimits').textContent)
+            .toContain(de ? 'Rechnen Sie das Paket selbst nach' : 'Replay the package yourself');
+    });
 
-        const foreign = await submitForEndorsement(review, config(s => serviceReply(s.evidence, otherKey)));
+    test('labels an unknown key and a missing answer clearly', async () => {
+        const foreign = await submitForEndorsement(review, config(s => serviceReply(s.evidence, { signer: otherKey })));
         const unknown = renderVerificationServiceResult(foreign, 'GraphDefined GmbH', doc, { language });
         expect(unknown.getAttribute('data-signed')).toBe('no');
         expect(unknown.textContent).toContain(de ? 'nicht der hinterlegte Schlüssel' : 'not the pinned key');
 
         const failed = renderVerificationServiceResult(
-            await submitForEndorsement(review, config(() => Promise.resolve({ outcome: 'failed', reason: 'offline' }))),
+            await submitForEndorsement(review, config(() =>
+                Promise.resolve({ outcome: 'failed', reason: '<img src=x>offline' }))),
             'GraphDefined GmbH', doc, { language });
         expect(failed.textContent).toContain(de ? 'Keine Signatur für die Rolle' : 'No signature for the role');
-        expect(failed.textContent).toContain('offline');
+        expect(failed.textContent).toContain('<img src=x>offline');
+        expect(failed.getElementsByTagName('img').length).toBe(0);
+        expect(section(failed, 'serviceTimestamp').textContent)
+            .toContain(de ? 'Ohne Antwort des Dienstes' : 'Without an answer of the service');
     });
 });

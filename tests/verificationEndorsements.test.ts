@@ -93,47 +93,47 @@ describe('Verification report with identity, endorsements and timestamps', () =>
 
 describe('Signing preview (package 9)', () => {
     /**
-     * The preview is what the host shows before any key is used, so it has to be the payload itself.
-     * Core has no preview API; the GUI assembles it from Core's own values. This test is the guard:
-     * every previewed field must equal the signed claim.
+     * Since 0.24.0 Core freezes the payload itself with `previewEvidenceEndorsement`, so the GUI
+     * assembles nothing. This test stays as the guard: what the host shows must be what is signed,
+     * the context included, and the input of the preview is the input of the signature.
      */
-    test('equals the claim that is actually signed, for a replay and without one', async () => {
+    test('equals the claim that is actually signed, for a replay and without one', () => {
         const draft = { role: 'officer' as const, authority: 'Eichamt', reference: 'AZ 4711/2026',
             claimedAt: Date.UTC(2027, 1, 1), application };
-        const preview = await review.endorsementPreview(draft, replay);
-        const signedClaim = review.withEndorsement({ role: 'officer', statement: 'replayed', reproduction: replay,
-            application, authority: 'Eichamt', reference: 'AZ 4711/2026', claimedAt: Date.UTC(2027, 1, 1) }, officer)
+        const preview = review.endorsementPreview(draft, replay);
+        const signedClaim = review.withEndorsement(review.endorsementInput(draft, replay), officer)
             .endorsements(trust).endorsements[0]?.claim;
         expect(signedClaim).toBeDefined();
-        const { '@context': context, ...claim } = signedClaim as core.IEvidenceEndorsement;
-        expect(context).toBe(core.evidenceEndorsementContext);
-        expect(preview).toEqual(claim);
+        expect(preview).toEqual(signedClaim);
+        expect(preview['@context']).toBe(core.evidenceEndorsementContext);
+        expect(preview.packageDigest).toBe('SHA-512:' + review.packageSha512);
+        expect(Object.isFrozen(preview)).toBe(true);
 
-        const without = await review.endorsementPreview({ role: 'officer' }, null);
-        expect(without).toEqual({ packageSha512: review.packageSha512, role: 'officer', statement: 'acknowledged',
-            replay: null, authority: null, reference: null, claimedAt: null });
-        const acknowledged = review.withEndorsement({ role: 'officer', statement: 'acknowledged' }, officer)
-            .endorsements(trust).endorsements[0]?.claim;
-        expect(without).toEqual({ ...acknowledged, '@context': undefined, ...{} });
+        const without = review.endorsementPreview({ role: 'officer' }, null);
+        expect(without).toMatchObject({ role: 'officer', statement: 'acknowledged', replay: null,
+            applicationCheck: null, authority: null, reference: null, claimedAt: null });
+        expect(without).toEqual(review.withEndorsement({ role: 'officer', statement: 'acknowledged' }, officer)
+            .endorsements(trust).endorsements[0]?.claim);
     });
 
     test('refuses a preview for a replay that does not belong to this review', async () => {
         const other = await VerificationReview.create([file], { verification: { createdAt: new Date(Date.UTC(2026, 0, 1)) } });
         const foreign = await other.replay({ trust: unsigned });
+        // Core applies the same checks as signing, so a foreign or copied replay never reaches a key.
         for (const reproduction of [foreign, structuredClone(replay)])
-            await expect(review.endorsementPreview({ role: 'officer' }, reproduction))
-                .rejects.toThrow(/Replay this exact evidence package/u);
+            expect(() => review.endorsementPreview({ role: 'officer' }, reproduction))
+                .toThrow(/Replay this exact evidence package/u);
     });
 
-    test('shows the package digest, the outcome of the replay and a missing replay in plain words', async () => {
-        const replayed = renderEndorsementPreview(await review.endorsementPreview({ role: 'officer', application }, replay),
+    test('shows the package digest, the outcome of the replay and a missing replay in plain words', () => {
+        const replayed = renderEndorsementPreview(review.endorsementPreview({ role: 'officer', application }, replay),
             doc, { language: 'en', signer: 'Smartcard of the officer on duty' });
         expect(replayed.getAttribute('data-statement')).toBe('replayed');
         expect(replayed.textContent).toContain(review.packageSha512);
         expect(replayed.textContent).toContain('Smartcard of the officer on duty');
         expect(replayed.textContent).toContain('@open-charging-cloud/chargy-core 0.24.0');
         expect(replayed.textContent).toContain('Unsigned, the package itself was not authenticated');
-        const german = renderEndorsementPreview(await review.endorsementPreview({ role: 'officer' }, null), doc, { language: 'de' });
+        const german = renderEndorsementPreview(review.endorsementPreview({ role: 'officer' }, null), doc, { language: 'de' });
         expect(german.getAttribute('data-statement')).toBe('acknowledged');
         expect(german.textContent).toContain('Es fand keine Nachrechnung statt');
         expect(german.textContent).toContain('Zur Kenntnis genommen, nicht nachgerechnet');

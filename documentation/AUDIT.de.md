@@ -279,7 +279,7 @@ Zähler und Richtung. Sie bescheinigt keinen einzelnen Messwert. Die Ansicht
 lädt Details beim Aufklappen und trennt das Schlüsselvertrauen der Sitzung
 vom Signaturergebnis.
 
-`npm run test:coverage:combined` führt die V8-Abdeckung von 126 Node- und
+`npm run test:coverage:combined` führt die V8-Abdeckung von 143 Node- und
 acht Chromium-Tests zusammen. Zusätzlich zu den 28 Node-Schwellen gelten
 Mindestwerte für die Zweigabdeckung von TrustStore (50 %), Live-POI (65 %),
 Berichtsansicht (75 %), Messwertnachweisen (80 %), dem Dienstablauf (60 %)
@@ -327,15 +327,17 @@ Transport, hinterlegter Dienstschlüssel und Zeitdienste kommen vom Host.
 
 | Eigenschaft | Nachweis |
 |---|---|
-| Die Vorschau ist das, was tatsächlich signiert wird | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): Eine Vorschau wird Feld für Feld mit der signierten Aussage verglichen. Core hat keine Vorschau-API, deshalb ist dieser Test die Absicherung gegen eine Abweichung, die Unterzeichnende in die Irre führen würde. |
+| Die Vorschau ist das, was tatsächlich signiert wird | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): Die eingefrorene Nutzlast aus Cores `previewEvidenceEndorsement` wird mit der tatsächlich signierten Aussage verglichen, einschließlich Kontext; Vorschau und Signatur entstehen aus einer Eingabe. |
 | Eine fehlende Nachrechnung wird gesagt, nicht verschwiegen | Derselbe Test und [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): Ohne Nachrechnung sagen Vorschau und Signatur, dass keine stattfand; die Nachrechnung anderer Bytes oder eine Kopie wird abgewiesen. |
 | Der Hinweis benennt, was das Gerät verlässt | [`tests/verificationService.test.ts`](../tests/verificationService.test.ts): die Original-Ladedatensätze, der Betreiber, der Zweck, die Speicherung ohne automatische Löschung, der Fingerabdruck und jede Originaldatei mit Hash, auf Deutsch und Englisch. |
 | Es ist kein Einwilligungsdialog | Derselbe Test: Die zweite Schaltfläche behält das Paket hier, und die Ergebnisansicht kennzeichnet den Bericht dann als ohne Signatur des Dienstes. |
 | Die Antwort wird nur gegen den hinterlegten Schlüssel geprüft | Derselbe Test: `verified` für den hinterlegten Schlüssel, `unknownSigner` für einen anderen, `missing` ohne `service`-Endorsement. Schlüssel werden nie der Antwort entnommen. |
 | Eine ausgetauschte oder verkürzte Kette wird abgewiesen | Derselbe Test: Eine Kette um andere Bytes wird nicht übernommen, und eine Kette, die mitgesendete Signaturen verloren hat, wird abgelehnt. |
-| Eine Ablehnung bleibt unsigniert und sichtbar | Derselbe Test: Die Abweichungen werden als unsignierte Angabe des Dienstes gezeigt, importierter Text wie `<img src=x>` bleibt Text. |
-| Ein Zeitstempel gilt nie als geprüft, wenn er es nicht ist | Derselbe Test: Mit konfigurierten Zeitdiensten wird die Bewertung gezeigt; wo Core ein unsigniertes Paket ablehnt, meldet die Ansicht den Zeitstempel als ungeprüft. |
-| Die Anwendungsidentität bleibt eine Behauptung | Derselbe Test: Der Hinweis sagt, dass nichts daran geprüft ist und dass die unabhängige Nachrechnung dafür steht. |
+| Eine signierte Ablehnung erscheint nie als Bestätigung | Derselbe Test: Das Ergebnis wird aus der signierten Aussage gelesen, `findingsMatch: false` wird als Ablehnung mit dem Fingerabdruck des hinterlegten Schlüssels gekennzeichnet, importierter Text wie `<img src=x>` bleibt Text. |
+| Die Abweichungen einer Ablehnung werden neu berechnet, nicht geglaubt | Derselbe Test: Sie stammen aus dem eigenen Bericht des Dienstes in der Kette, den die Signatur bindet; fehlt er, sagt die Ansicht, dass sie nicht darstellbar sind. |
+| Die Zeitrunde wird geprüft, auch für ein unsigniertes Paket | Derselbe Test: Langzeitbericht v4 mit `manifest: null` und die Runde der Antwort; ohne konfigurierte Zeitdienste nennt die Ansicht den Zeitstempel ungeprüft. |
+| Die Anwendungsidentität bleibt eine Behauptung | Derselbe Test: Der Hinweis sagt, dass nichts daran geprüft ist und dass die unabhängige Nachrechnung dafür steht; ein `applicationCheck` des Dienstes wird als dessen Angabe gekennzeichnet. |
+| Die Darstellung entspricht Cores eigenen Erwartungen | [`tests/verificationReportFlow.test.ts`](../tests/verificationReportFlow.test.ts): Export, ein ohne Zählerschlüssel-Vertrauen geprüfter Bericht, ein manipulierter Export und die vier Dienstantworten der Fixtures aus ChargyCore.TS `v0.24.0` werden gegen deren `expected.json` geprüft, einschließlich der v4-Zeitbewertung. |
 
 Offene Punkte des Ablaufs, auch die, die Core und die Dienst-API noch
 beantworten müssen, sind in

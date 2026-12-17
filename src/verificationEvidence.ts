@@ -21,6 +21,13 @@ export type ReviewTimeHash = core.EvidenceHash;
 export type ReviewEndorsementRole = core.EndorsementRole;
 export type ReviewEndorsementClaim = core.IEvidenceEndorsement;
 export type ReviewEndorsementReplay = core.IEndorsementReplay;
+export type ReviewApplicationCheck = core.IApplicationCheck;
+export type ReviewEndorsement = core.IEndorsementAssessment;
+export type ReviewReportDifferences = ReturnType<typeof core.verificationReportDifferences>;
+/** The reference document the signer compared the claimed identity with, not its digest. */
+export type ReviewApplicationCheckInput = NonNullable<core.IEvidenceEndorsementInput['applicationCheck']>;
+/** Exactly what a signature would cover: Core's own frozen payload, see `endorsementPreview`. */
+export type ReviewEndorsementPreview = core.IEvidenceEndorsement;
 
 /** Claims the host wants to sign. Role and texts are the host's, the statement is not. */
 export interface ReviewEndorsementDraft {
@@ -30,21 +37,8 @@ export interface ReviewEndorsementDraft {
     readonly claimedAt?: number;
     /** Only for a replayed statement. */
     readonly application?: core.IApplicationIdentityInput;
-}
-
-/**
- * Exactly what a signature would cover, assembled before any key is used.
- * Every field is reproduced from Core's own values for this review; `tests/verificationEndorsements.test.ts`
- * compares a preview with the signed claim field by field.
- */
-export interface ReviewEndorsementPreview {
-    readonly packageSha512: string;
-    readonly role: ReviewEndorsementRole;
-    readonly statement: core.EndorsementStatement;
-    readonly replay: ReviewEndorsementReplay | null;
-    readonly authority: string | null;
-    readonly reference: string | null;
-    readonly claimedAt: number | null;
+    /** Only for a package that carries an application identity. */
+    readonly applicationCheck?: ReviewApplicationCheckInput;
 }
 
 /** Entries of the long-term chain around the package. Structural only, nothing here is authenticated. */
@@ -115,17 +109,6 @@ interface ReviewArchive {
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
     return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
-
-/** What a replay recorded about the package. Core copies the last two fields into a `replayed` endorsement. */
-interface ReplayFacts {
-    /** Which package was replayed, so a replay of other bytes is refused as Core refuses it. */
-    readonly packageSha512: string;
-    readonly policySha256: string;
-    readonly manifestSignature: 'verified' | 'unsigned';
-}
-
-/** Keyed by the replay object itself, like Core, so a copied result carries no facts either. */
-const replayFacts = new WeakMap<object, ReplayFacts>();
 
 function chainOf(evidence: Uint8Array, original: Uint8Array): ReviewChain {
     if (evidence === original) return { timestamps: 0, endorsements: 0, timeRounds: false };
@@ -220,9 +203,14 @@ export class VerificationReview {
      * Sign a statement about the unchanged package. For `replayed`, pass the object
      * returned by `replay` of this review; Core rejects copies and other packages.
      */
-    public withEndorsement(input: ReviewEndorsementInput, key: ReviewEndorsementKey): VerificationReview {
+    public withEndorsement(input: ReviewEndorsementInput, key: ReviewEndorsementKey,
+                           replayedReport?: ReviewReport): VerificationReview {
         const { evidence } = this.#package();
-        return this.#with(core.appendEvidenceEndorsement(evidence, core.createEvidenceEndorsement(evidence, input, key)));
+        const endorsement = core.createEvidenceEndorsement(evidence, input, key);
+        // A stored report explains a refusal on its own. Core binds it to the signed `actualReportDigest`.
+        return this.#with(replayedReport
+            ? core.appendEvidenceEndorsement(evidence, endorsement, replayedReport)
+            : core.appendEvidenceEndorsement(evidence, endorsement));
     }
 
     /**
@@ -245,6 +233,14 @@ export class VerificationReview {
     /** Structural check only. `reviewLongTermArchive` authenticates the authority and its time. */
     public withTimestamp(token: Uint8Array): VerificationReview {
         return this.#with(core.appendEvidenceTimestamp(this.#package().evidence, Uint8Array.from(token)));
+    }
+
+    /**
+     * Where a signer's own replayed report differs from the packaged one. A refusal stores that report
+     * in the chain, so the differences are recomputed locally instead of being believed on its word.
+     */
+    public differencesFrom(report: ReviewReport): ReviewReportDifferences {
+        return core.verificationReportDifferences(this.report, report);
     }
 
     /** Each signature against locally selected keys per role. Never takes keys from the archive. */
@@ -275,38 +271,34 @@ export class VerificationReview {
     public async replay(options: ReviewReplayOptions): Promise<ReviewReplay> {
         if (!this.#archive) throw new Error('Offline replay requires a VEP');
         const bytes = checkedArchiveCopy(this.#archive.bytes);
-        const replay = await core.reproduceEvidencePackage(bytes, options);
-        // The two fields Core adds to a `replayed` endorsement from the replay options, not from the result.
-        replayFacts.set(replay, {
-            packageSha512: this.packageSha512,
-            policySha256: options.approvedPolicySha256 ?? core.evidencePolicySha256(options.verification ?? {}),
-            manifestSignature: core.decodeVerificationEvidencePackage(bytes, options.trust).manifestSignature
-        });
-        return replay;
+        // Core keeps what a `replayed` endorsement needs with the result object itself and rejects copies.
+        return core.reproduceEvidencePackage(bytes, options);
     }
 
     /**
-     * What a signature would cover, before any key is used. Pass the replay of this review that the
-     * signature refers to, or null to state explicitly that no replay took place.
+     * The input Core signs, assembled from a host draft and the replay it refers to. The preview and
+     * the signature use the same input, so what a person sees is what the key covers.
      */
-    public async endorsementPreview(draft: ReviewEndorsementDraft, replay: ReviewReplay | null): Promise<ReviewEndorsementPreview> {
+    public endorsementInput(draft: ReviewEndorsementDraft, replay: ReviewReplay | null): ReviewEndorsementInput {
         const common = {
-            packageSha512: this.packageSha512, role: draft.role,
-            authority: draft.authority ?? null, reference: draft.reference ?? null, claimedAt: draft.claimedAt ?? null
+            role: draft.role,
+            ...(draft.authority !== undefined ? { authority: draft.authority } : {}),
+            ...(draft.reference !== undefined ? { reference: draft.reference } : {}),
+            ...(draft.claimedAt !== undefined ? { claimedAt: draft.claimedAt } : {}),
+            ...(draft.applicationCheck !== undefined ? { applicationCheck: draft.applicationCheck } : {})
         };
-        if (!replay) return { ...common, statement: 'acknowledged', replay: null };
-        const facts = replayFacts.get(replay);
-        if (!facts || facts.packageSha512 !== common.packageSha512)
-            throw new Error('Replay this exact evidence package in this review first');
-        return { ...common, statement: 'replayed', replay: {
-            reproduced: replay.reproduced, reportMatches: replay.reportMatches,
-            policyMatches: replay.policyMatches, findingsMatch: replay.findingsMatch,
-            originalReportSha256: await core.sha256(core.canonicalJSONBytes(replay.originalReport)),
-            actualReportSha256: await core.sha256(core.canonicalJSONBytes(replay.actualReport)),
-            policySha256: facts.policySha256, manifestSignature: facts.manifestSignature,
-            implementation: core.verificationSoftware,
-            application: draft.application
-                ? core.normalizeApplicationIdentity(draft.application, core.verificationSoftware.version) : null
-        } };
+        return replay
+            ? { ...common, statement: 'replayed', reproduction: replay,
+                ...(draft.application !== undefined ? { application: draft.application } : {}) }
+            : { ...common, statement: 'acknowledged' };
+    }
+
+    /**
+     * What a signature would cover, before any key is used: Core's own frozen payload, with the same
+     * checks as signing. A replay of other bytes, or a copied replay object, throws here as it would
+     * when signing. Pass null to state explicitly that no replay took place.
+     */
+    public endorsementPreview(draft: ReviewEndorsementDraft, replay: ReviewReplay | null): ReviewEndorsementPreview {
+        return core.previewEvidenceEndorsement(this.#package().evidence, this.endorsementInput(draft, replay));
     }
 }

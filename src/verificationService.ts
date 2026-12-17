@@ -2,7 +2,8 @@ import * as core from '@open-charging-cloud/chargy-core';
 import { reviewLongTermArchive, type LongTermAssessment, type LongTermReviewOptions } from './longTermReview.js';
 import {
     checkedArchiveCopy, supportsVerificationEndorsements,
-    type ReviewApplication, type ReviewEndorsementClaim, type ReviewEndorsementKey, type VerificationReview
+    type ReviewApplication, type ReviewEndorsement, type ReviewEndorsementClaim, type ReviewEndorsementKey,
+    type ReviewReport, type VerificationReview
 } from './verificationEvidence.js';
 
 /**
@@ -37,20 +38,15 @@ export interface IVerificationSubmission {
 }
 
 /**
- * The outcome a host transport reports back. The GUI deliberately defines no HTTP mapping: the
- * service request and response format, its error codes and the shape of `differences` are not
- * specified yet, so the host adapter translates them into these three cases.
+ * The outcome a host transport reports back. The GUI defines no HTTP mapping: the service's request
+ * and response format and its error codes are not specified yet, so the host adapter translates them
+ * into these two cases. Since 0.24.0 a refusal is signed as well, so both a confirmation and a
+ * refusal come back as the same thing - the archive. Whether the answer confirms or refuses is read
+ * from the signed endorsement, never from the transport.
  */
 export type ServiceResponse =
-    /** The service replayed the package, found the same, and returned the chain with its endorsement. */
-    | { readonly outcome: 'endorsed'; readonly evidence: Uint8Array }
-    /**
-     * The service replayed the package and found something else, so it did not sign. `differences`
-     * is assumed to be Core's own notation: JSON Pointers into the report, as
-     * `IEvidenceReproduction.differences` produces them. Until the service API is specified, the
-     * host adapter is responsible for that mapping.
-     */
-    | { readonly outcome: 'refused'; readonly differences?: readonly string[]; readonly reason?: string; readonly truncated?: boolean }
+    /** The service replayed the package and returned the chain with its endorsement and its own report. */
+    | { readonly outcome: 'answered'; readonly evidence: Uint8Array; readonly reason?: string }
     /** The package never reached the service, or the service answered with an error. */
     | { readonly outcome: 'failed'; readonly reason?: string };
 
@@ -81,7 +77,11 @@ export interface IVerificationServiceConfig {
 
 /** The service's answer, checked against the pinned key. A missing or unchecked part is never a pass. */
 export interface IVerificationServiceResult {
-    readonly outcome: ServiceResponse['outcome'];
+    /**
+     * `endorsed` only for a signed statement whose findings match. A signed refusal is `refused`,
+     * and anything that could not be adopted or carries no service endorsement is `failed`.
+     */
+    readonly outcome: 'endorsed' | 'refused' | 'failed';
     /** The same run with the returned chain, or null when there is nothing to adopt. */
     readonly review: VerificationReview | null;
     /** `missing` when the response carries no endorsement for the role `service`. */
@@ -91,9 +91,11 @@ export interface IVerificationServiceResult {
     /** Key identifier in the returned endorsement. Unauthenticated until `signature` is `verified`. */
     readonly signedBy: string | null;
     readonly claim: ReviewEndorsementClaim | null;
+    /** The service's own replayed report from the chain, bound by the signed digest, or null. */
+    readonly report: ReviewReport | null;
     /** Whether the returned chain wraps exactly the bytes that were sent. */
     readonly samePackage: boolean;
-    /** Report paths the service reports as differing, in its own notation. */
+    /** Where the service's own report differs from the packaged one, recomputed here from the chain. */
     readonly differences: readonly string[];
     readonly truncated: boolean;
     /** The service's or the transport's own words, shown as text. */
@@ -128,23 +130,45 @@ export function verificationSubmission(review: VerificationReview): IVerificatio
     };
 }
 
-/** Digests of the chain entries, in order. Empty for a bare package, null when it cannot be read. */
+/** Digests of the chain entries, in order. Empty for a bare package, null for a chain in time rounds. */
 function chainDigests(review: VerificationReview): readonly string[] | null {
     if (!review.hasChain) return [];
     try { return review.timeRequest('SHA-512').previousDigests; } catch { return null; }
 }
 
+/** Every endorsement in the chain as its position and signing key. Readable through time rounds too. */
+function chainEndorsements(review: VerificationReview): readonly string[] {
+    if (!review.hasChain) return [];
+    return review.endorsements({ endorsers: [] }).endorsements
+        .map(entry => String(entry.position) + ':' + entry.keyId);
+}
+
+/**
+ * A service may append to what it received, never drop from it. Every endorsement that was sent has
+ * to sit at the same position afterwards, signed by the same key; a dropped timestamp before it
+ * shifts those positions. Serial entries are compared by digest as well, which a time round hides.
+ */
 function keepsEntries(sent: VerificationReview, returned: VerificationReview): boolean {
+    const signatures = chainEndorsements(returned);
+    if (!chainEndorsements(sent).every((entry, index) => signatures[index] === entry)) return false;
     const before = chainDigests(sent), after = chainDigests(returned);
-    // A chain wrapped in parallel time rounds cannot be compared this way; fall back to the count.
-    if (before === null || after === null)
-        return (returned.chain?.endorsements ?? 0) >= (sent.chain?.endorsements ?? 0);
+    if (before === null || after === null) return true;
     return before.every((digest, index) => after[index] === digest);
 }
 
-function emptyResult(outcome: ServiceResponse['outcome'], fingerprint: string, reason: string | null): IVerificationServiceResult {
-    return { outcome, review: null, signature: 'missing', fingerprint, signedBy: null, claim: null,
+function emptyResult(outcome: IVerificationServiceResult['outcome'], fingerprint: string,
+                     reason: string | null): IVerificationServiceResult {
+    return { outcome, review: null, signature: 'missing', fingerprint, signedBy: null, claim: null, report: null,
         samePackage: false, differences: [], truncated: false, reason, time: null, timeError: null };
+}
+
+/**
+ * A refusal is signed too, so the answer itself says whether it confirms: only matching findings are
+ * a confirmation. An endorsement without a replay states that the service did not replay at all.
+ */
+function outcomeOf(endorsement: ReviewEndorsement | undefined): IVerificationServiceResult['outcome'] {
+    if (!endorsement) return 'failed';
+    return endorsement.claim.replay?.findingsMatch === true ? 'endorsed' : 'refused';
 }
 
 /**
@@ -154,7 +178,7 @@ function emptyResult(outcome: ServiceResponse['outcome'], fingerprint: string, r
 export async function assessServiceEndorsement(review: VerificationReview, returned: Uint8Array,
                                                config: IVerificationServiceConfig): Promise<IVerificationServiceResult> {
     const fingerprint = core.longTermKeyId(config.serviceKey);
-    const base = emptyResult('endorsed', fingerprint, null);
+    const base = emptyResult('failed', fingerprint, null);
     let adopted: VerificationReview;
     try {
         // Rejects a chain around any other bytes, so a service cannot substitute a package of its own.
@@ -170,12 +194,16 @@ export async function assessServiceEndorsement(review: VerificationReview, retur
     const assessment = adopted.endorsements({ endorsers: [{ role: 'service', key: config.serviceKey }] });
     // The last `service` endorsement is the answer to this request; earlier ones belong to earlier rounds.
     const endorsement = assessment.endorsements.filter(entry => entry.claim.role === 'service').at(-1);
+    const stored = endorsement?.report ?? null;
+    // Recomputed locally from the report the signature binds, never taken from the service's word.
+    const { differences, truncated } = stored
+        ? review.differencesFrom(stored) : { differences: [], truncated: false };
     const result: IVerificationServiceResult = {
-        ...base, review: adopted, samePackage: true,
+        ...base, outcome: outcomeOf(endorsement), review: adopted, samePackage: true,
         signature: endorsement?.signature ?? 'missing',
         signedBy: endorsement?.keyId ?? null,
-        claim: endorsement?.claim ?? null,
-        differences: [], truncated: false, reason: null, time: null, timeError: null
+        claim: endorsement?.claim ?? null, report: stored,
+        differences: [...differences], truncated, reason: null, time: null, timeError: null
     };
     const services = config.timeServices;
     if (!services) return result;
@@ -194,15 +222,9 @@ export async function assessServiceEndorsement(review: VerificationReview, retur
  */
 export async function submitForEndorsement(review: VerificationReview,
                                            config: IVerificationServiceConfig): Promise<IVerificationServiceResult> {
-    const fingerprint = core.longTermKeyId(config.serviceKey);
     const response = await config.send(verificationSubmission(review));
-    switch (response.outcome) {
-        case 'endorsed':
-            return assessServiceEndorsement(review, response.evidence, config);
-        case 'refused':
-            return { ...emptyResult('refused', fingerprint, response.reason ?? null),
-                differences: response.differences ?? [], truncated: response.truncated === true };
-        case 'failed':
-            return emptyResult('failed', fingerprint, response.reason ?? null);
-    }
+    if (response.outcome === 'failed')
+        return emptyResult('failed', core.longTermKeyId(config.serviceKey), response.reason ?? null);
+    const result = await assessServiceEndorsement(review, response.evidence, config);
+    return response.reason === undefined ? result : { ...result, reason: response.reason };
 }

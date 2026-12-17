@@ -50,6 +50,9 @@ export function renderVerificationSubmissionNotice(submission: IVerificationSubm
     field(t('operator', 'To whom', 'An wen'), config.operator);
     if (config.endpoint) field(t('endpoint', 'Endpoint', 'Endpunkt'), config.endpoint);
     field(t('purpose', 'For what purpose', 'Zu welchem Zweck'), config.purpose);
+    field(t('answer', 'What comes back', 'Was zurückkommt'), t('answerValue',
+        'The package with the signed statement of the service: a confirmation, or a signed refusal that binds the service’s own report if it finds something else. An independent timestamp covers that statement.',
+        'Das Paket mit der signierten Erklärung des Dienstes: eine Bestätigung oder eine signierte Ablehnung, die den eigenen Bericht des Dienstes bindet, falls er etwas anderes findet. Ein unabhängiger Zeitstempel deckt diese Erklärung ab.'));
     field(t('storage', 'Storage', 'Speicherung'), config.retention ?? t('storageDefault',
         'The service keeps the packages. There is no automatic deletion for now.',
         'Der Dienst bewahrt die Pakete auf. Eine automatische Löschung gibt es vorerst nicht.'));
@@ -129,11 +132,15 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
     root.setAttribute('data-section', 'serviceResult');
     root.setAttribute('data-outcome', result.outcome);
     root.setAttribute('data-signature', result.signature);
-    const signed = result.outcome === 'endorsed' && result.signature === 'verified' && result.samePackage;
+    // A refusal carries a signature too, so `signed` says only that the service confirmed the findings.
+    const authentic = result.signature === 'verified' && result.samePackage;
+    const signed = result.outcome === 'endorsed' && authentic;
     root.setAttribute('data-signed', signed ? 'yes' : 'no');
     root.appendChild(doc.createElement('h3')).textContent = signed
         ? t('signedTitle', 'Signed by the verification service', 'Vom Prüfdienst signiert')
-        : t('unsignedTitle', 'Report without a service signature', 'Bericht ohne Signatur des Prüfdienstes');
+        : result.outcome === 'refused' && authentic
+            ? t('refusedTitle', 'The verification service signed a refusal', 'Der Prüfdienst hat eine Ablehnung signiert')
+            : t('unsignedTitle', 'Report without a service signature', 'Bericht ohne Signatur des Prüfdienstes');
 
     const fields = root.appendChild(doc.createElement('dl'));
     const field = (label: string, value: string): void => {
@@ -154,7 +161,7 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         missing:          t('missing', 'No signature for the role of a service', 'Keine Signatur für die Rolle eines Dienstes')
     };
     field(t('signature', 'Signature', 'Signatur'), signatureLabel[result.signature]);
-    if (result.outcome === 'endorsed' && !result.samePackage) field(t('samePackage', 'Package returned', 'Zurückgegebenes Paket'),
+    if (result.outcome !== 'failed' && !result.samePackage) field(t('samePackage', 'Package returned', 'Zurückgegebenes Paket'),
         t('otherPackage', 'The answer wraps other bytes than the package that was sent. It was not adopted.',
             'Die Antwort umschließt andere Bytes als das gesendete Paket. Sie wurde nicht übernommen.'));
 
@@ -168,7 +175,7 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         const yes = (ok: boolean): string => ok ? t('yes', 'Yes', 'Ja') : t('no', 'No', 'Nein');
         field(t('findingsMatch', 'Same findings apart from the software', 'Gleiche Befunde ohne die Software'), yes(replay.findingsMatch));
         field(t('policyMatches', 'Archived policy used', 'Archivierte Richtlinie verwendet'),
-            yes(replay.policyMatches) + ' · SHA-256 ' + replay.policySha256);
+            yes(replay.policyMatches) + ' · ' + replay.archivedPolicyDigest);
         field(t('reportMatches', 'Report byte for byte', 'Bericht byteweise'), yes(replay.reportMatches) + ' · ' +
             t('otherImplementation', 'another implementation never matches here', 'eine andere Implementierung trifft hier nie zu'));
         field(t('manifestSignature', 'Manifest signature at the replay', 'Manifestsignatur bei der Nachrechnung'),
@@ -176,6 +183,13 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
                 : t('unsigned2', 'Unsigned, the package itself was not authenticated',
                     'Unsigniert, das Paket selbst wurde nicht authentifiziert'));
     }
+    if (claim?.applicationCheck) field(t('applicationCheck', 'Application identity against known releases',
+        'Anwendungsidentität gegen bekannte Veröffentlichungen'),
+        (claim.applicationCheck.result === 'knownRelease'
+            ? t('knownRelease', 'Matches a release the service knows, as it claims',
+                'Stimmt nach Angabe des Dienstes mit einer ihm bekannten Veröffentlichung überein')
+            : t('unknownRelease', 'No release known to the service matches',
+                'Keine dem Dienst bekannte Veröffentlichung passt')) + ' · ' + claim.applicationCheck.reference);
     if (claim?.authority) field(t('authority', 'Stated authority', 'Angegebene Stelle'), claim.authority);
     if (claim && claim.claimedAt !== null) field(t('claimedAt', 'Claimed signing time', 'Behauptete Signaturzeit'),
         new Date(claim.claimedAt).toISOString() + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig'));
@@ -187,15 +201,19 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         refusal.appendChild(doc.createElement('h4')).textContent =
             t('differences', 'What the service found instead', 'Was der Dienst stattdessen fand');
         refusal.appendChild(doc.createElement('p')).textContent = t('refusedNote',
-            'The service replayed the package and did not obtain the same findings, so it did not sign. The differences are its claim and are not signed either.',
-            'Der Dienst hat das Paket nachgerechnet und nicht dieselben Befunde erhalten, deshalb hat er nicht signiert. Die Abweichungen sind seine Angabe und ebenfalls nicht signiert.');
+            'The service replayed the package and did not obtain the same findings. Its signature says so and binds its own report, which travelled in the chain. The list below is recomputed from that report here; the list itself is not signed.',
+            'Der Dienst hat das Paket nachgerechnet und nicht dieselben Befunde erhalten. Seine Signatur erklärt das und bindet seinen eigenen Bericht, der in der Kette mitgeliefert wurde. Die folgende Liste wird hier aus diesem Bericht neu berechnet; die Liste selbst ist nicht signiert.');
+        if (!result.report) refusal.appendChild(doc.createElement('p')).textContent = t('noStoredReport',
+            'The service did not store its own report, so the differences cannot be shown.',
+            'Der Dienst hat seinen eigenen Bericht nicht beigelegt, die Abweichungen sind daher nicht darstellbar.');
         if (result.differences.length) {
             const list = refusal.appendChild(doc.createElement('ol'));
             for (const path of result.differences) list.appendChild(doc.createElement('li')).textContent = path;
             if (result.truncated) refusal.appendChild(doc.createElement('p')).textContent =
                 t('truncated', 'Further differences omitted', 'Weitere Abweichungen ausgeblendet');
-        } else refusal.appendChild(doc.createElement('p')).textContent =
-            t('noDifferences', 'The service named no differences.', 'Der Dienst hat keine Abweichungen genannt.');
+        } else if (result.report) refusal.appendChild(doc.createElement('p')).textContent = t('noDifferences',
+            'Its report does not differ from the packaged one, although it did not confirm the findings.',
+            'Sein Bericht weicht nicht vom verpackten ab, obwohl er die Befunde nicht bestätigt hat.');
     }
 
     const times = root.appendChild(doc.createElement('section'));
@@ -205,11 +223,11 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
     const time = result.time;
     if (result.timeError !== null) times.appendChild(doc.createElement('p')).textContent =
         t('timeError', 'The timestamp could not be checked', 'Der Zeitstempel konnte nicht geprüft werden') + ': ' + result.timeError;
-    else if (!time) times.appendChild(doc.createElement('p')).textContent = result.outcome === 'endorsed'
-        ? t('timeUnchecked', 'Not checked here: no time services are configured. Check the chain in the long-term review.',
-            'Hier nicht geprüft: Es sind keine Zeitdienste konfiguriert. Prüfen Sie die Kette in der Langzeitprüfung.')
-        : t('noTimestamp', 'None. Without a signature the service fetches no timestamp either.',
-            'Keiner. Ohne Signatur holt der Dienst auch keinen Zeitstempel.');
+    else if (!time) times.appendChild(doc.createElement('p')).textContent = result.outcome === 'failed'
+        ? t('noTimestamp', 'None. Without an answer of the service there is no timestamp either.',
+            'Keiner. Ohne Antwort des Dienstes gibt es auch keinen Zeitstempel.')
+        : t('timeUnchecked', 'Not checked here: no time services are configured. Check the chain in the long-term review.',
+            'Hier nicht geprüft: Es sind keine Zeitdienste konfiguriert. Prüfen Sie die Kette in der Langzeitprüfung.');
     else {
         const status = times.appendChild(doc.createElement('p'));
         status.setAttribute('data-preservation', time.preservation);
@@ -223,7 +241,15 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
     limits.setAttribute('data-section', 'serviceLimits');
     limits.appendChild(doc.createElement('h4')).textContent = t('limits', 'What this signature states', 'Was diese Signatur aussagt');
     const notes = limits.appendChild(doc.createElement('ul'));
-    const lines: readonly (readonly [string, string])[] = signed
+    const refusalLines: readonly (readonly [string, string])[] = [
+        ['The operator of the service states that it replayed exactly these bytes and did not obtain the same findings. The refusal itself is signed.',
+            'Der Betreiber des Dienstes erklärt, genau diese Bytes nachgerechnet und nicht dieselben Befunde erhalten zu haben. Die Ablehnung selbst ist signiert.'],
+        ['Which of the two results is right is not settled by this signature. Replay the package yourself and compare.',
+            'Welches der beiden Ergebnisse richtig ist, entscheidet diese Signatur nicht. Rechnen Sie das Paket selbst nach und vergleichen Sie.'],
+        ['The report stays complete and replayable. Only the service’s confirmation is missing.',
+            'Der Bericht bleibt vollständig und nachrechenbar. Es fehlt allein die Bestätigung des Dienstes.']
+    ];
+    const lines: readonly (readonly [string, string])[] = result.outcome === 'refused' && authentic ? refusalLines : signed
         ? [
             ['The operator of the service states that it replayed exactly these bytes with the named implementation and obtained the same findings.',
                 'Der Betreiber des Dienstes erklärt, genau diese Bytes mit der genannten Implementierung nachgerechnet und dieselben Befunde erhalten zu haben.'],

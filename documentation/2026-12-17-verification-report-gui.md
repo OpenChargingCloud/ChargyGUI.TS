@@ -1,8 +1,10 @@
 # GUI for signed verification reports: what is built, what was assumed, what is missing
 
-Status: 17 December 2026, ChargyGUI.TS against ChargyCore.TS 0.24.0 (tarball
-`open-charging-cloud-chargy-core-0.24.0.tgz`, SHA-256
-`9216ad8b45f7cbe78b13a4af1a9f3538c525ae3616555bde39d1186c7118a515`, not yet on npm).
+Status: 17 December 2026, ChargyGUI.TS against the final ChargyCore.TS 0.24.0 (tag
+`v0.24.0`, `ed388ca`; tarball `open-charging-cloud-chargy-core-0.24.0.tgz`, SHA-256
+`bc24d903177f692b6bad5986591c42126b4484eeaf3df0b069e6c5b47e954904`, not yet on npm).
+The first version of this document was written against an earlier 0.24.0 build; that
+build settled G1 to G6 and G8, and section 3 now records how.
 
 This records the GUI side of packages 5, 8 and 9 of the
 [work plan](../../ChargyCore.TS/documentation/2026-12-16-verification-report-work-plan.md)
@@ -18,8 +20,12 @@ implementation had to answer. The gap list is the main purpose of this document.
   `replay.application.application.name`.
 - The role `service` has a label of its own: "Verification service, signing for its
   operator" / "Prüfdienst, signiert für seinen Betreiber".
+- Every digest in an endorsement names its algorithm, so the view prints what Core signed:
+  `packageDigest`, `replay.originalReportDigest`, `replay.actualReportDigest` and
+  `replay.archivedPolicyDigest`, each as `SHA-256:…` or `SHA-512:…`.
 - Every endorsement now shows `reproduced`, `reportMatches`, `findingsMatch`,
-  `policyMatches` with `policySha256`, `manifestSignature` and both report digests.
+  `policyMatches` with the archived policy digest, `manifestSignature`, both report
+  digests and, where the signer recorded one, `applicationCheck`.
 - `VerificationReview.packageSha512` exposes the digest every endorsement binds, taken
   from Core (`verifyEvidenceEndorsements(...).packageSha512`), not computed here.
 
@@ -42,19 +48,39 @@ service configuration. The GUI supplies the views and the checks.
   the returned chain must wrap exactly the bytes that were sent, must not have dropped
   signatures that were sent with it, and the `service` endorsement is verified against the
   key the host pinned, never against a key from the answer.
+- **A refusal is signed as well.** The transport therefore reports one answer, the archive,
+  and whether it confirms is read from the signed claim: `findingsMatch` true is a
+  confirmation, anything else is a refusal. An unauthenticated transport flag never decides
+  what the view says.
+- The differences of a refusal are recomputed locally with `verificationReportDifferences`
+  from the service's own report, which travels in the chain as `endorsements/NNNN.report.json`
+  and is bound by the signed `actualReportDigest`. Without that report the view says the
+  differences cannot be shown instead of repeating a claim.
 - `renderVerificationServiceResult` shows the verified endorsement with the fingerprint of
-  the pinned key, or the refusal with the returned differences, or a report without a
-  service signature, clearly labelled, including what the signature does and does not say.
+  the pinned key, a signed refusal as a refusal, or a report without a service signature,
+  clearly labelled, including what the signature does and does not say.
 - The application identity is shown as claimed by the app, never as verified, in the
   notice and in the report view.
-- The timestamp that comes with the answer is checked against the host's configured time
-  services through `reviewLongTermArchive`, and reported as unchecked whenever that is not
-  possible (see gap G1).
+- The time round that comes with the answer is checked against the host's configured time
+  services through `reviewLongTermArchive`, which now also assesses an unsigned package and
+  returns long-term report v4 (`manifest: null`). It is reported as unchecked only when the
+  host configured no time services at all.
+
+### Against the fixtures of the flow
+
+`tests/verificationReportFlow.test.ts` checks the display against
+`tests/fixtures/VerificationReportFlow/expected.json`, copied from ChargyCore.TS: the
+exported report, a report checked without the meter-key trust, a tampered export that must
+not open, and the four answers of a service - confirmed, refused, signed with an unknown
+key, and wrapped around another package. What the GUI shows for each file is asserted
+against Core's own expectations, including the v4 time assessment of an unsigned chain.
 
 ### Package 9, GUI part of the officer's signature
 
-- `VerificationReview.endorsementPreview(draft, replay)` returns exactly the payload a
-  signature would cover, before any key is used, and `renderEndorsementPreview` shows it.
+- `VerificationReview.endorsementPreview(draft, replay)` returns Core's own frozen payload
+  from `previewEvidenceEndorsement`, with the same checks as signing, and
+  `renderEndorsementPreview` shows it. `endorsementInput` builds the input once, so the
+  preview and the signature cover the same thing by construction.
 - A `replayed` statement always carries the outcome of a local replay of these exact bytes;
   without a replay the preview and the signature say in plain words that none took place.
 - Key access stays with the host. The GUI never sees a private key.
@@ -64,30 +90,36 @@ service configuration. The GUI supplies the views and the checks.
 Each is marked in the code at the place it applies and covered by a test.
 
 1. **The service request and response format is not specified.** `ServiceTransport` is a
-   host adapter: the GUI defines three outcomes (`endorsed`, `refused`, `failed`) and no
-   wire format at all. The host maps HTTP status codes, error bodies and content types.
-2. **`differences` is assumed to be Core's own notation**, JSON Pointers into the report as
-   `IEvidenceReproduction.differences` produces them, capped and with a `truncated` flag.
-   The GUI only displays them as text.
+   host adapter: the GUI defines two outcomes, `answered` with the archive and `failed`
+   with a text, and no wire format at all. The host maps HTTP status codes, error bodies
+   and content types. Whether the answer confirms or refuses is read from the signature,
+   not from the transport.
+2. ~~`differences` is assumed to be Core's own notation.~~ **Settled by 0.24.0:** the
+   service's own report travels in the chain and `verificationReportDifferences` recomputes
+   the paths locally. Nothing is assumed about a `differences` field any more, and the
+   assumed field is gone from the code.
 3. **The submission is the current evidence**: the `.vep` when nothing surrounds it, the
    `.vepl` chain once an endorsement or timestamp does, so an officer signature made before
    the upload is not lost. The work plan only describes the first case.
 4. **The fingerprint is the COSE public key thumbprint** that Core's `longTermKeyId`
    produces, displayed in groups of eight hex digits (`fingerprintGroups`). No
    human-comparable fingerprint format is specified.
-5. **The preview is assembled in the GUI** because Core has no preview API. Every field
-   comes from a Core value for this review: `packageSha512` from
-   `verifyEvidenceEndorsements`, `policySha256` from `evidencePolicySha256` or the
-   approved digest, `manifestSignature` from a decode with the replay's own trust, the
-   report digests from `sha256(canonicalJSONBytes(report))`, `implementation` from
-   `verificationSoftware`, the identity from `normalizeApplicationIdentity`.
-   `tests/verificationEndorsements.test.ts` compares a preview with the claim that is
-   actually signed, field by field, so a divergence fails the build rather than misleading
-   an officer.
+5. ~~The preview is assembled in the GUI.~~ **Settled by 0.24.0:**
+   `previewEvidenceEndorsement` returns the frozen payload with the same checks as signing,
+   so the GUI assembles nothing. The test that compares a preview with the claim actually
+   signed stays, now as a guard that the GUI passes the same input to both.
 6. **Only the last `service` endorsement counts** as the answer to this request; earlier
    ones are treated as belonging to earlier rounds.
+7. **A `service` endorsement without a replay is not a confirmation.** Core allows the
+   statement `acknowledged` for every role, and the flow does not say whether a service may
+   answer that way. The GUI shows such an answer as a refusal rather than as a pass (see
+   G22).
 
 ## 3. Specification gaps
+
+Seven of these gaps are closed in the final 0.24.0. They are kept here with what the
+answer turned out to be, because the white paper and the service specification still have
+to say the same thing.
 
 ### Core format
 
@@ -97,30 +129,53 @@ Each is marked in the code at the place it applies and covered by a test.
   ("Long-term verification requires a trusted manifest signer"), and a package created in
   a browser is unsigned by construction (`manifestSignature: unsigned`). There is no other
   API for authenticating a timestamp in a chain. Either Core assesses time evidence over an
-  unsigned package, or the flow needs a different answer. Covered by a test that asserts
-  the GUI reports the timestamp as unchecked, not as checked.
+  unsigned package, or the flow needs a different answer.
+  **Settled in 0.24.0:** `verifyLongTermEvidence` accepts `trust: { allowUnsigned: true }`
+  together with `history` and `timeQuorum` and returns report v4 with `manifest: null`. It
+  dates the bytes, it does not say who produced them. The GUI calls it that way, and
+  `tests/verificationReportFlow.test.ts` asserts `preserved` with the `firstProvenAt` of
+  the fixtures instead of the former "unchecked".
 - **G2. A serial timestamp carries no time evidence.** `appendEvidenceTimestamp` adds an
   entry, but `verifyLongTermEvidence` then reports `NO_QUORUM_PROOF` with zero time rounds:
   only `appendTimeRound` produces quorum votes. So the service's timestamp of D2 has to be
   a time round, not a serial timestamp, if anyone is to assess it. The work plan does not
   say which of the two the service produces.
+  **Settled in 0.24.0:** the service appends a time round. `LongTermVerification.md` says
+  so, and one time stamp service meets a quorum of `required: 1`. Note that a quorum is a
+  minimum number of independent stamps, not a vote: rounds whose intervals do not overlap
+  make the round `broken`.
 - **G3. An RFC 3161 token can only enter the chain as a time round.**
   `appendEvidenceTimestamp` takes a COSE token from `signEvidenceTimeRequest`; an RFC 3161
   token exists only as an `ITimeToken` with `format: "rfc3161"` inside a time round, pinned
   by certificate and policy OID in the quorum. D2 picks RFC 3161 and the PTB, which fixes
   the answer to G2, but nothing states it.
+  **Settled in 0.24.0:** `LongTermVerification.md` states it, under "Which form a time
+  stamp takes". The white paper still has to (G20).
 - **G4. Two different digests are both called `policySha256`.** The report's
   `policySha256` and the manifest's `policySha256` differ for the same package
   (`bc90de…` against `84742f…` in the test fixture), and an endorsement's
   `replay.policySha256` is the manifest one. The schema says "the policy the replay used …
   equals the packaged policy when `policyMatches`", which reads as the report's digest.
   The GUI labels it as the archived policy; the wording in Core should say which.
+  **Settled in 0.24.0:** the field is called `archivedPolicyDigest`, it names its algorithm,
+  and the documentation says explicitly that it is not the report's `policySha256`. The GUI
+  prints the value with the prefix Core wrote.
 - **G5. No preview of an endorsement payload.** See assumption 5. A
   `previewEvidenceEndorsement(evidence, input)` in Core would let an officer see what is
   signed without the GUI reconstructing it.
+  **Settled in 0.24.0:** that function exists, returns the frozen payload and applies the
+  checks of signing, so a preview Core would refuse to sign throws before any key is used.
 - **G6. The application identity check has no field.** Package 6 wants the service to
   record whether the claimed identity matches a published release. Endorsement format v1
   has nowhere to put it, so the app cannot show it either.
+  **Settled in 0.24.0:** `applicationCheck` records `knownRelease` or `unknownRelease` with
+  the digest of the reference document, only for a package that carries an identity. The
+  GUI shows it as a claim of the signer, next to what it does not prove. Which document the
+  digest refers to, and how an app could learn that, is still open (G25).
+- **G22. May a service answer `acknowledged`?** Core allows the statement for every role, so
+  a service could sign a statement that it did not replay at all. Nothing in the flow says
+  whether that is a legitimate answer, and an application has to decide what to show. The
+  GUI treats it as a refusal, never as a confirmation (assumption 7).
 
 ### Service API
 
@@ -132,10 +187,30 @@ Each is marked in the code at the place it applies and covered by a test.
   differences in its own report or only the paths, and whether a refusal is signed at all:
   today it is unsigned, so nothing proves the service refused rather than someone in the
   middle.
+  **Settled in 0.24.0:** a refusal is a signed `replayed` endorsement with
+  `findingsMatch: false`, it binds the digest of the service's own report, and that report
+  travels in the chain, so the differences are recomputed locally with
+  `verificationReportDifferences`. The list itself is still not signed, which the view
+  says. What remains open is whether a service must always store that report: without it
+  an application can only report that the differences are unavailable (the GUI has a test
+  for that case).
+- **G23. Nothing compares two chains.** "The answer kept what was sent" has to be checked by
+  the application, and `createEvidenceTimeRequest`, whose digests would show it, throws once
+  a time round wraps the chain - which is exactly the shape every service answer has. The
+  GUI therefore compares the endorsements by position and signing key, so a dropped
+  timestamp shows up as a shifted position. A `chainExtends(before, after)` in Core would be
+  the honest answer.
+- **G24. Is a refusal stamped too?** The fixtures stamp it, and the GUI accepts both, but
+  the specification does not say whether a service fetches a time round for a refusal as
+  well, nor what an application should conclude from a signed refusal with no time
+  evidence.
 - **G9. What the service accepts.** A `.vep` only, or a `.vepl` chain with earlier
   signatures? `reproduceEvidencePackage` cannot be called on a chain; the service has to
   call `extractOriginalEvidencePackage` first and append to the chain it received. Also
   whether it must preserve earlier entries, which the GUI now checks for.
+  **Partly settled in 0.24.0:** `EvidenceEndorsements.md` shows the service extracting the
+  package first and appending to what it received. That it must not drop earlier entries is
+  still nowhere stated, and no API checks it (G23).
 - **G10. Which trust the service replays with.** The documented
   `{ trust: { allowUnsigned: true } }` throws on a package whose manifest *is* signed
   ("No trusted signer for …evidence-manifest+cbor"), so a service that accepts both has to
@@ -146,6 +221,14 @@ Each is marked in the code at the place it applies and covered by a test.
 - **G12. Whether the service answers with the timestamp at all.** D2 says it fetches one
   right after signing, but not whether the answer waits for it, carries it separately, or
   may come back signed but not yet stamped.
+  **Settled in 0.24.0:** the answer is the archive, with the round already in it. Whether a
+  service may answer before the round is fetched is still open, and so is the refusal case
+  (G24).
+
+- **G25. Which releases `applicationCheck.reference` digests.** The endorsement carries only
+  the digest of the document the service compared against, not the document. An application
+  that shows `knownRelease` cannot say which list of releases that was, nor check it. Either
+  the reference is published at a stable place, or the field says less than it appears to.
 
 ### Host, that is WebApp, Desktop and Mobile
 
@@ -154,10 +237,12 @@ Each is marked in the code at the place it applies and covered by a test.
   well-known URL, pinned in a release manifest, shown to the user to compare by hand? The
   GUI takes the key and an optional provenance text from the host and displays both.
 - **G14. How time services are configured.** `reviewLongTermArchive` needs a full
-  `LongTermVerificationOptionsV3`: a long-term policy with algorithm and key history, the
+  `LongTermVerificationOptionsV4` for an unsigned package: a long-term policy with algorithm and key history, the
   COSE time authority keys, and a quorum with TSA certificates and policy OIDs. Where a
   WebApp gets that, who updates it, and what the default is, is open. Today the GUI simply
-  reports "no time services configured" when the host supplies none.
+  reports "no time services configured" when the host supplies none. A quorum of
+  `required: 1` satisfies the check with a single authority, so the host also decides how
+  much the word "quorum" is worth in a given deployment.
 - **G15. Whether the officer's signature is timestamped.** D2 covers the service. Package 9
   leaves open whether a timestamp is fetched after an officer signs, by whom, and whether
   Desktop and Mobile may reach the network for it at all.
@@ -174,8 +259,9 @@ Each is marked in the code at the place it applies and covered by a test.
   third party's statement, it rests on that operator's key management, and it says nothing
   about whether the package was authenticated (`manifestSignature: unsigned`) or whether
   the app was unmodified.
-- **G19. Section 13 should state that a refusal is unsigned** and that the differences are
-  an unauthenticated claim of the service.
+- **G19. Section 13 should state that a refusal is signed**, and that its list of
+  differences is not: the signature binds the digest of the service's own report, and the
+  paths are recomputed by whoever reads the chain.
 - **G20. Section 7 should say which timestamp form is used** once G2 and G3 are settled,
   and that a serial COSE timestamp alone yields no quorum.
 - **G21. Section 10 should describe the case where the authority does not send the

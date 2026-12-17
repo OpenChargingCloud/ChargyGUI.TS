@@ -32,19 +32,26 @@ versions and are always listed first below.
     and texts. Only digests are sent for a timestamp.
   - Adapted to the final 0.24.0 endorsement format: `replay.implementation`
     with name and version, `replay.application` as a full application
-    identity, a label of its own for the role `service`, and `reproduced`,
-    `reportMatches`, `findingsMatch`, `policyMatches` with `policySha256`,
-    `manifestSignature` and both report digests per endorsement.
+    identity, a label of its own for the role `service`, digests that name
+    their algorithm (`packageDigest`, `originalReportDigest`,
+    `actualReportDigest`, `archivedPolicyDigest`), the new `applicationCheck`
+    against known releases, and `reproduced`, `reportMatches`,
+    `findingsMatch`, `policyMatches` and `manifestSignature` per endorsement.
+  - An endorsement whose findings differ is shown as a refusal of its signer,
+    with the differing report paths recomputed from the signer's own report
+    stored in the chain (`VerificationReview.differencesFrom`).
+    `withEndorsement` stores that report beside an endorsement it signs.
   - `VerificationReview.packageSha512` exposes the digest every endorsement
     binds. `withChain` adopts a chain a remote service returned and rejects
     one around any other bytes.
 - **Signing preview** ([`src/verificationReviewView.ts`](src/verificationReviewView.ts)).
-  `VerificationReview.endorsementPreview` returns exactly the payload a
-  signature would cover, before any key is used, and `renderEndorsementPreview`
-  shows it in German and English. A `replayed` statement always carries the
-  outcome of a local replay of these exact bytes; without one the preview says
-  in plain words that no replay took place. `ReviewSigningContext` now also
-  carries `packageSha512` and `preview`.
+  `VerificationReview.endorsementPreview` returns Core's own frozen payload
+  (`previewEvidenceEndorsement`) with the same checks as signing, and
+  `renderEndorsementPreview` shows it in German and English. `endorsementInput`
+  builds the input once, so the preview and the signature cover the same thing.
+  A `replayed` statement always carries the outcome of a local replay of these
+  exact bytes; without one the preview says in plain words that no replay took
+  place. `ReviewSigningContext` now also carries `packageSha512` and `preview`.
 - **Verification service flow**
   ([`src/verificationService.ts`](src/verificationService.ts),
   [`src/verificationServiceView.ts`](src/verificationServiceView.ts)).
@@ -59,18 +66,35 @@ versions and are always listed first below.
   - `renderVerificationSubmissionNotice` names what is sent, to whom, for what
     purpose and that the packages stay stored at the service. It is not a consent
     dialog: the second button keeps the package here, without a service signature.
+  - A refusal is signed too, so the transport reports one answer, the archive,
+    and `ServiceResponse` has the two outcomes `answered` and `failed`. Whether
+    the answer confirms is read from the signed claim, never from the transport:
+    `findingsMatch` true is a confirmation, anything else a refusal. The
+    differences are recomputed locally from the service's own report in the chain.
   - `renderVerificationServiceResult` shows the verified endorsement with the
-    fingerprint of the pinned key, a refusal with the returned differences, or a
-    report without a service signature, clearly labelled.
-  - The timestamp that comes with the answer is checked against the configured time
-    services and reported as unchecked whenever Core cannot assess it.
+    fingerprint of the pinned key, a signed refusal as a refusal, or a report
+    without a service signature, clearly labelled.
+  - The time round that comes with the answer is checked against the configured
+    time services, for an unsigned package as well: `reviewLongTermArchive` now
+    also accepts `LongTermVerificationOptionsV4` and returns long-term report v4
+    with `manifest: null`.
 - **Shared view texts** ([`src/verificationTexts.ts`](src/verificationTexts.ts)):
   `verificationTexts` provides the built-in English and German wording of the
   verification views, overridable per namespaced key by the host.
 
+- **Verification report flow fixtures** of ChargyCore.TS `v0.24.0` in
+  `tests/fixtures/VerificationReportFlow/`, with
+  [`tests/verificationReportFlow.test.ts`](tests/verificationReportFlow.test.ts)
+  checking the display against their `expected.json`: the exported report, a
+  report checked without the meter-key trust, a tampered export, and the four
+  answers of a service.
+
 ### Changed
 
 - `@open-charging-cloud/chargy-core` is now required at `^0.24.0`.
+- `LongTermReviewOptions` and `LongTermAssessment` are unions of v3 and v4, so
+  `reviewLongTermArchive` also assesses a package without a manifest signature.
+  A caller that reads `assessment.manifest` has to handle `null`.
 
 
 ## [0.8.1] - 2026-12-15

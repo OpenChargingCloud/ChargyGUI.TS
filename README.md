@@ -133,14 +133,15 @@ container.append(renderVerificationReview(review, document, {
 
 ### Showing what will be signed
 
-Before a key is used, `endorsementPreview` returns exactly the payload the
-signature would cover, and `renderEndorsementPreview` shows it. Key access
+Before a key is used, `endorsementPreview` returns Core's own frozen payload
+of the signature, and `renderEndorsementPreview` shows it. The preview and the
+signature are built from one input, so they cannot drift apart. Key access
 stays with the host.
 
 ```ts
 endorse: async context => {
     const draft = { role: "officer", authority: "Eichamt", reference: "AZ 4711/2026" };
-    dialog.append(renderEndorsementPreview(await context.preview(draft), document,
+    dialog.append(renderEndorsementPreview(context.preview(draft), document,
         { language: "de", signer: "Smartcard of the officer on duty" }));
     if (!await confirmed(dialog)) return undefined;
     return { ...draft, key: await host.unlockSigningKey() };
@@ -183,17 +184,22 @@ container.append(renderVerificationSubmissionNotice(submission,
   hash and the fingerprint the answer is checked against. It is not a consent
   dialog: the upload is the purpose of the request, and without it there is
   simply no service signature.
-- **Transport.** The GUI defines no wire format. `send` returns `endorsed`
-  with the chain, `refused` with the differences, or `failed`.
+- **Transport.** The GUI defines no wire format. `send` returns `answered`
+  with the archive or `failed` with a text. A refusal is signed as well, so
+  both come back as one thing; whether the answer confirms is read from the
+  signed claim, never from the transport.
 - **Check.** The returned chain must wrap exactly the bytes that were sent and
   may not drop signatures sent with them. The `service` endorsement is verified
   against the key the host pinned, never against a key from the answer.
 - **Result.** `renderVerificationServiceResult` shows the verified endorsement
-  with its fingerprint, the refusal with its differences, or a report without a
+  with its fingerprint, a signed refusal as a refusal, or a report without a
   service signature, clearly labelled, and what the signature does not say.
-- **Time.** The timestamp that comes with the answer is checked against the
-  configured time services. Where Core cannot assess it, the view says so
-  instead of calling it checked.
+  The differing report paths are recomputed from the service's own report in
+  the chain, not taken from its word; `verificationReportDifferences` in Core
+  does that comparison, `VerificationReview.differencesFrom` in the GUI.
+- **Time.** The service appends a time round, and it is checked against the
+  configured time services, for an unsigned browser package too: the result is
+  long-term report v4, which dates the bytes without saying who produced them.
 - **Identity.** The application identity is shown as claimed by the app, never
   as verified.
 

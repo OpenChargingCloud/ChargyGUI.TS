@@ -11,3 +11,15 @@ The live tests use a fixed verification clock and authorize only these test keys
 `transition.json` contains the public bootstrap, clock, signed policy and target
 from OpenChargingCloud/WWCP_POI.TS `tests/vectors/trust-transitions.json`
 at `fbccd66a8d0499baf5f8069d5b3825730cb2b049` (AGPL-3.0-only).
+
+`VerificationReportFlow/` holds the verification report flow fixtures of
+OpenChargingCloud/ChargyCore.TS at `ed388ca` (tag `v0.24.0`), under AGPL-3.0-only:
+the exported report, a report checked without the meter-key trust, a tampered
+export, and the four answers of a verification service, with `expected.json`
+naming what an application has to show for each file. `keys.json` holds the
+public test keys, the time quorum and the long-term policy, and
+`historical.key-policy.json` is the meter-key trust those reports were checked
+with, copied from `tests/fixtures/VerificationReport/` of the same commit. All
+keys are public TEST keys and all times are simulated. `tests/verificationReportFlow.test.ts`
+checks the GUI's display against `expected.json`; regenerate the files in
+ChargyCore.TS and copy them again after a Core version change.
