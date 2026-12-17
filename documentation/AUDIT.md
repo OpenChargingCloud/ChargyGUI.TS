@@ -275,10 +275,10 @@ Pointers and individual Core decisions. The station balance belongs to the
 meter and direction. It does not certify one reading. The report view resolves
 details on demand and keeps session trust separate from the signature.
 
-`npm run test:coverage:combined` merges V8 coverage from 104 Node and six
+`npm run test:coverage:combined` merges V8 coverage from 126 Node and eight
 Chromium tests. In addition to the 28 Node gates, the combined run checks
-branches in TrustStore (50%), live POI (65%), the report view (75%) and
-reading traces (80%). Separate packed tests are excluded. The CI artifact
+branches in TrustStore (50%), live POI (65%), the report view (75%), reading
+traces (80%), the service flow (60%) and its views (75%). Separate packed tests are excluded. The CI artifact
 contains `combined-coverage/coverage-summary.json`.
 
 After `npm run verify:reproducible`, `npm run test:installed` verifies the
@@ -286,6 +286,53 @@ manifest and SHA-512 before installing the tarball outside the checkout
 with scripts disabled and strict peer resolution. It checks ESM imports,
 one shared POI installation and the TypeScript 6 and 7 consumer contracts.
 Registry resolution may change independently of the build lockfile.
+
+### 5.5 Software identity, signatures and timestamps
+
+With ChargyCore 0.24.0 the [report view](../src/verificationReviewView.ts) also
+shows the identity of the checking application, the signatures about a package
+and its timestamps. Core decides every result. The GUI only displays it and
+passes host decisions on.
+
+| Property | Evidence |
+|---|---|
+| Software identity is labeled as a claim | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): name, version, components and delivered files with the note that they prove neither the build nor its integrity. |
+| Claimed and independent time stay separate | Same test: the creation time is labeled as claimed. Without a timestamp the view states that no independent time evidence exists; with one it refers to the long-term review. |
+| Each signature is checked separately | Same test: `verified`, `roleMismatch`, `unknownSigner` and unchecked without local keys. Imported text such as `<img src=x>` stays text. |
+| The statement follows from the replay | [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): `replayed` only after a replay in this view, otherwise `acknowledged`. Cancelling changes nothing. |
+| Foreign and copied replays are rejected | `tests/verificationEndorsements.test.ts`: a replay of another package or a copy cannot be signed as `replayed`. Standalone reports cannot be signed. |
+| Only digests leave the device | Browser test: the host receives the time request and returns a token. The review appends it structurally; `reviewLongTermArchive` authenticates it. |
+| Endorsements never change the run | `withEndorsement` and `withTimestamp` return a new review with the same report and the same VEP. The VEPL round trip keeps chain and report. |
+
+| The replay outcome is shown in full | Same test: `reproduced`, `reportMatches`, `findingsMatch`, `policyMatches` with its digest, `manifestSignature` and both report digests of Core 0.24.0, and the replaying implementation and application. |
+| The role `service` is named as a third party | Same test: "Verification service, signing for its operator", with the operator it states. |
+
+A printable or PDF/A-3 version is not part of this release.
+
+### 5.6 Signing preview and the verification service flow
+
+A web application cannot hold a key that identifies the operator of the page.
+It therefore signs nothing: a [verification service](../src/verificationService.ts)
+replays the package with an implementation of its own and signs an endorsement
+with the role `service`. The GUI supplies the notice, the checks and the result
+view; the operator, the purpose wording, the transport, the pinned service key
+and the time services come from the host.
+
+| Property | Evidence |
+|---|---|
+| The signature preview is what is actually signed | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): a preview is compared with the signed claim field by field. Core has no preview API, so this test is the guard against a divergence that would mislead a signer. |
+| A missing replay is stated, not hidden | Same test and [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): without a replay the preview and the signature say that none took place; a replay of other bytes or a copied result is refused. |
+| The notice names what leaves the device | [`tests/verificationService.test.ts`](../tests/verificationService.test.ts): the original records, the operator, the purpose, the storage without automatic deletion, the fingerprint and every original file with its hash, in German and English. |
+| It is not a consent dialog | Same test: the second button keeps the package here, and the result view then labels the report as having no service signature. |
+| The answer is checked against the pinned key only | Same test: `verified` for the pinned key, `unknownSigner` for another, `missing` without a `service` endorsement. Keys are never taken from the answer. |
+| A substituted or shortened chain is refused | Same test: a chain around other bytes is not adopted, and a chain that dropped signatures sent with the package is refused. |
+| A refusal stays unsigned and visible | Same test: the differences are shown as the service's unsigned claim, and imported text such as `<img src=x>` stays text. |
+| The timestamp is never called checked when it is not | Same test: with configured time services the assessment is shown; where Core refuses an unsigned package the view reports the timestamp as unchecked. |
+| The application identity stays a claim | Same test: the notice states that nothing in the identity is verified and that the independent replay compensates for it. |
+
+Open points of the flow, including the ones that Core and the service API still
+have to answer, are recorded in
+[`2026-12-17-verification-report-gui.md`](2026-12-17-verification-report-gui.md).
 
 ## 6. Cryptography Inventory, Key Lengths & Conscious Limitations
 

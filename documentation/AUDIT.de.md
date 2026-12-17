@@ -279,10 +279,11 @@ Zähler und Richtung. Sie bescheinigt keinen einzelnen Messwert. Die Ansicht
 lädt Details beim Aufklappen und trennt das Schlüsselvertrauen der Sitzung
 vom Signaturergebnis.
 
-`npm run test:coverage:combined` führt die V8-Abdeckung von 104 Node- und
-sechs Chromium-Tests zusammen. Zusätzlich zu den 28 Node-Schwellen gelten
+`npm run test:coverage:combined` führt die V8-Abdeckung von 126 Node- und
+acht Chromium-Tests zusammen. Zusätzlich zu den 28 Node-Schwellen gelten
 Mindestwerte für die Zweigabdeckung von TrustStore (50 %), Live-POI (65 %),
-Berichtsansicht (75 %) und Messwertnachweisen (80 %). Separate Pakettests
+Berichtsansicht (75 %), Messwertnachweisen (80 %), dem Dienstablauf (60 %)
+und seinen Ansichten (75 %). Separate Pakettests
 gehen nicht in die Messung ein. Das CI-Artefakt enthält
 `combined-coverage/coverage-summary.json`.
 
@@ -292,6 +293,54 @@ deaktivierten Installationsskripten und strikter Peer-Auflösung. Der Test
 prüft ESM-Importe, eine gemeinsame POI-Installation und die Typverträge mit
 TypeScript 6 und 7. Die Registry kann andere zulässige Versionen auflösen
 als das Lockfile des Builds.
+
+### 5.5 Softwareidentität, Signaturen und Zeitstempel
+
+Mit ChargyCore 0.24.0 zeigt die [Berichtsansicht](../src/verificationReviewView.ts)
+auch die Identität der prüfenden Anwendung, die Signaturen zu einem Paket und
+seine Zeitstempel. Jedes Ergebnis entscheidet Core. Die GUI zeigt es nur an
+und reicht Entscheidungen des Hosts weiter.
+
+| Eigenschaft | Nachweis |
+|---|---|
+| Softwareidentität als Behauptung gekennzeichnet | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): Name, Version, Komponenten und ausgelieferte Dateien mit dem Hinweis, dass sie weder den Build noch seine Unversehrtheit belegen. |
+| Behauptete und unabhängige Zeit getrennt | Derselbe Test: Die Erstellungszeit ist als behauptet gekennzeichnet. Ohne Zeitstempel sagt die Ansicht, dass kein unabhängiger Zeitnachweis vorliegt, mit Zeitstempel verweist sie auf die Langzeitprüfung. |
+| Jede Signatur einzeln geprüft | Derselbe Test: `verified`, `roleMismatch`, `unknownSigner` und ungeprüft ohne lokale Schlüssel. Importierter Text wie `<img src=x>` bleibt Text. |
+| Aussage folgt aus der Nachrechnung | [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): `replayed` nur nach einer Nachrechnung in dieser Ansicht, sonst `acknowledged`. Abbrechen ändert nichts. |
+| Fremde und kopierte Nachrechnungen abgewiesen | `tests/verificationEndorsements.test.ts`: Die Nachrechnung eines anderen Pakets oder eine Kopie kann nicht als `replayed` signiert werden. Einzelberichte sind nicht signierbar. |
+| Nur Hashes verlassen das Gerät | Browser-Test: Der Host erhält die Zeitstempelanforderung und gibt ein Token zurück. Das Review hängt es strukturell an, `reviewLongTermArchive` authentisiert es. |
+| Endorsements ändern die Prüfung nie | `withEndorsement` und `withTimestamp` liefern ein neues Review mit demselben Bericht und demselben VEP. Der VEPL-Export und -Import erhält Kette und Bericht. |
+
+| Ergebnis der Nachrechnung vollständig gezeigt | Derselbe Test: `reproduced`, `reportMatches`, `findingsMatch`, `policyMatches` mit Hash, `manifestSignature` und beide Berichts-Hashes aus Core 0.24.0 sowie die nachrechnende Implementierung und Anwendung. |
+| Rolle `service` als Dritter benannt | Derselbe Test: „Prüfdienst, signiert für seinen Betreiber“ mit dem angegebenen Betreiber. |
+
+Eine druckbare Fassung oder PDF/A-3 ist nicht Teil dieses Releases.
+
+### 5.6 Signaturvorschau und Ablauf des Prüfdienstes
+
+Eine Seite im Browser kann keinen Schlüssel halten, der ihren Betreiber
+ausweist. Sie signiert deshalb nichts: Ein
+[Prüfdienst](../src/verificationService.ts) rechnet das Paket mit einer eigenen
+Implementierung nach und signiert ein Endorsement mit der Rolle `service`. Die
+GUI liefert Hinweis, Prüfungen und Ergebnisansicht; Betreiber, Zweckformulierung,
+Transport, hinterlegter Dienstschlüssel und Zeitdienste kommen vom Host.
+
+| Eigenschaft | Nachweis |
+|---|---|
+| Die Vorschau ist das, was tatsächlich signiert wird | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): Eine Vorschau wird Feld für Feld mit der signierten Aussage verglichen. Core hat keine Vorschau-API, deshalb ist dieser Test die Absicherung gegen eine Abweichung, die Unterzeichnende in die Irre führen würde. |
+| Eine fehlende Nachrechnung wird gesagt, nicht verschwiegen | Derselbe Test und [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): Ohne Nachrechnung sagen Vorschau und Signatur, dass keine stattfand; die Nachrechnung anderer Bytes oder eine Kopie wird abgewiesen. |
+| Der Hinweis benennt, was das Gerät verlässt | [`tests/verificationService.test.ts`](../tests/verificationService.test.ts): die Original-Ladedatensätze, der Betreiber, der Zweck, die Speicherung ohne automatische Löschung, der Fingerabdruck und jede Originaldatei mit Hash, auf Deutsch und Englisch. |
+| Es ist kein Einwilligungsdialog | Derselbe Test: Die zweite Schaltfläche behält das Paket hier, und die Ergebnisansicht kennzeichnet den Bericht dann als ohne Signatur des Dienstes. |
+| Die Antwort wird nur gegen den hinterlegten Schlüssel geprüft | Derselbe Test: `verified` für den hinterlegten Schlüssel, `unknownSigner` für einen anderen, `missing` ohne `service`-Endorsement. Schlüssel werden nie der Antwort entnommen. |
+| Eine ausgetauschte oder verkürzte Kette wird abgewiesen | Derselbe Test: Eine Kette um andere Bytes wird nicht übernommen, und eine Kette, die mitgesendete Signaturen verloren hat, wird abgelehnt. |
+| Eine Ablehnung bleibt unsigniert und sichtbar | Derselbe Test: Die Abweichungen werden als unsignierte Angabe des Dienstes gezeigt, importierter Text wie `<img src=x>` bleibt Text. |
+| Ein Zeitstempel gilt nie als geprüft, wenn er es nicht ist | Derselbe Test: Mit konfigurierten Zeitdiensten wird die Bewertung gezeigt; wo Core ein unsigniertes Paket ablehnt, meldet die Ansicht den Zeitstempel als ungeprüft. |
+| Die Anwendungsidentität bleibt eine Behauptung | Derselbe Test: Der Hinweis sagt, dass nichts daran geprüft ist und dass die unabhängige Nachrechnung dafür steht. |
+
+Offene Punkte des Ablaufs, auch die, die Core und die Dienst-API noch
+beantworten müssen, sind in
+[`2026-12-17-verification-report-gui.md`](2026-12-17-verification-report-gui.md)
+festgehalten.
 
 ## 6. Kryptografie-Inventar, Schlüssellängen & bewusste Einschränkungen
 

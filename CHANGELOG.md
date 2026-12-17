@@ -9,6 +9,69 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+### Added
+
+- **Verification report with software identity, signatures and timestamps**
+  ([`src/verificationEvidence.ts`](src/verificationEvidence.ts),
+  [`src/verificationReviewView.ts`](src/verificationReviewView.ts)). Requires
+  ChargyCore 0.24.0 (`supportsVerificationEndorsements()`).
+  - `VerificationReview` exposes the application identity of manifest v2
+    (`application`) and the structure of a surrounding chain (`chain`).
+    `openPackage` also opens a VEPL. `withEndorsement`, `timeRequest` and
+    `withTimestamp` return a new review for the same run; `endorsements`
+    checks each signature against locally selected keys per role. New
+    export format `vepl`.
+  - `renderVerificationReview` shows the software identity as claims, the
+    claimed creation time apart from independent timestamps, every signature
+    with role, statement, authority, file reference and coverage by later
+    timestamps, and what the report does not establish. Without local keys
+    signatures are listed as unchecked.
+  - New host options `endorsementTrust`, `endorse`, `requestTimestamp` and
+    `onChange`. The statement follows from a replay in the view: `replayed`
+    with its outcome, otherwise `acknowledged`. The host chooses role, key
+    and texts. Only digests are sent for a timestamp.
+  - Adapted to the final 0.24.0 endorsement format: `replay.implementation`
+    with name and version, `replay.application` as a full application
+    identity, a label of its own for the role `service`, and `reproduced`,
+    `reportMatches`, `findingsMatch`, `policyMatches` with `policySha256`,
+    `manifestSignature` and both report digests per endorsement.
+  - `VerificationReview.packageSha512` exposes the digest every endorsement
+    binds. `withChain` adopts a chain a remote service returned and rejects
+    one around any other bytes.
+- **Signing preview** ([`src/verificationReviewView.ts`](src/verificationReviewView.ts)).
+  `VerificationReview.endorsementPreview` returns exactly the payload a
+  signature would cover, before any key is used, and `renderEndorsementPreview`
+  shows it in German and English. A `replayed` statement always carries the
+  outcome of a local replay of these exact bytes; without one the preview says
+  in plain words that no replay took place. `ReviewSigningContext` now also
+  carries `packageSha512` and `preview`.
+- **Verification service flow**
+  ([`src/verificationService.ts`](src/verificationService.ts),
+  [`src/verificationServiceView.ts`](src/verificationServiceView.ts)).
+  Host-agnostic building blocks for a web application that has no key of its
+  own: the operator name, the purpose wording, the transport, the pinned
+  service key and the time services come from the host.
+  - `verificationSubmission` states what would leave the device, `submitForEndorsement`
+    sends it and checks the answer, `assessServiceEndorsement` checks a chain that
+    arrives through another route. The returned chain must wrap exactly the bytes
+    that were sent and may not drop signatures sent with them; the endorsement is
+    verified against the pinned key, never against a key from the answer.
+  - `renderVerificationSubmissionNotice` names what is sent, to whom, for what
+    purpose and that the packages stay stored at the service. It is not a consent
+    dialog: the second button keeps the package here, without a service signature.
+  - `renderVerificationServiceResult` shows the verified endorsement with the
+    fingerprint of the pinned key, a refusal with the returned differences, or a
+    report without a service signature, clearly labelled.
+  - The timestamp that comes with the answer is checked against the configured time
+    services and reported as unchecked whenever Core cannot assess it.
+- **Shared view texts** ([`src/verificationTexts.ts`](src/verificationTexts.ts)):
+  `verificationTexts` provides the built-in English and German wording of the
+  verification views, overridable per namespaced key by the host.
+
+### Changed
+
+- `@open-charging-cloud/chargy-core` is now required at `^0.24.0`.
+
 
 ## [0.8.1] - 2026-12-15
 

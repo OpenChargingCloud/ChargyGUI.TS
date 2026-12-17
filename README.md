@@ -98,6 +98,109 @@ supplied. VEP exports contain original inputs and the policy. Provide
 current local settings to replay, or supply an independently approved
 `approvedPolicySha256`. Never use the archive itself as the approval source.
 
+### Software identity, signatures and timestamps
+
+With ChargyCore 0.24.0 or later (`supportsVerificationEndorsements()`), pass
+`application` to `VerificationReview.create` to record the checking
+application in the package. `openPackage` also opens a VEPL chain. The view
+shows the software identity as claims, the claimed and independent times,
+every signature about the package and what the report does not establish.
+
+```ts
+container.append(renderVerificationReview(review, document, {
+    language: "de",
+    onExport: file => saveFile(file.name, file.data),
+    replayOptions: () => ({ trust: localTrust, verification: localVerification }),
+    endorsementTrust: () => ({ endorsers: localEndorserKeys }),
+    endorse: async ({ statement, replay }) => confirmAndChooseSigner(statement, replay),
+    requestTimestamp: async request => askConsentAndSend(request),
+    onChange: next => rerender(next)
+}));
+```
+
+- **Endorse.** After a replay in this view the signature states `replayed`
+  with its outcome, also a negative one. Without a replay it states
+  `acknowledged`. The host chooses role, key, authority and file reference
+  and shows the statement before signing; it cannot choose the statement.
+- **Timestamp.** Only the digests in the request leave the device. Ask for
+  consent before contacting a time authority. The token is checked
+  structurally; `reviewLongTermArchive` authenticates it.
+- **Check.** Without `endorsementTrust` signatures are listed as unchecked
+  claims. Never take endorser keys from the archive. A signature never makes
+  the package more valid.
+- **Immutable.** `withEndorsement` and `withTimestamp` return a new review
+  for the same run; `onChange` receives it. Export it as `vepl`.
+
+### Showing what will be signed
+
+Before a key is used, `endorsementPreview` returns exactly the payload the
+signature would cover, and `renderEndorsementPreview` shows it. Key access
+stays with the host.
+
+```ts
+endorse: async context => {
+    const draft = { role: "officer", authority: "Eichamt", reference: "AZ 4711/2026" };
+    dialog.append(renderEndorsementPreview(await context.preview(draft), document,
+        { language: "de", signer: "Smartcard of the officer on duty" }));
+    if (!await confirmed(dialog)) return undefined;
+    return { ...draft, key: await host.unlockSigningKey() };
+}
+```
+
+A `replayed` statement always carries the outcome of a replay of these exact
+bytes. Without a replay in this view the preview and the signature state in
+plain words that none took place.
+
+### Verification service flow
+
+A page in a browser cannot hold a key that identifies the operator of the
+page, so it signs nothing: a verification service replays the package with an
+implementation of its own and signs an endorsement with the role `service`.
+The GUI supplies the views and the checks; operator, purpose wording,
+transport, the pinned service key and the time services come from the host.
+
+```ts
+const config = {
+    operator:   "GraphDefined GmbH",
+    purpose:    "Independent replay and signature of the result",
+    serviceKey: pinnedServiceKey,            // obtained through a separate channel
+    keySource:  "built into this release",
+    endpoint:   "https://verify.example/v1/packages",
+    send:       submission => postToService(submission),   // host adapter
+    timeServices: () => localTimeServiceConfiguration()
+};
+const submission = verificationSubmission(review);
+container.append(renderVerificationSubmissionNotice(submission,
+    { ...config, fingerprint: longTermKeyId(config.serviceKey) }, document, {
+        language: "de",
+        onSubmit:  async () => show(await submitForEndorsement(review, config)),
+        onDecline: () => showWithoutServiceSignature(review)
+    }));
+```
+
+- **Notice.** It names what is sent, to whom, for what purpose and that the
+  packages stay stored at the service, plus the original files by name and
+  hash and the fingerprint the answer is checked against. It is not a consent
+  dialog: the upload is the purpose of the request, and without it there is
+  simply no service signature.
+- **Transport.** The GUI defines no wire format. `send` returns `endorsed`
+  with the chain, `refused` with the differences, or `failed`.
+- **Check.** The returned chain must wrap exactly the bytes that were sent and
+  may not drop signatures sent with them. The `service` endorsement is verified
+  against the key the host pinned, never against a key from the answer.
+- **Result.** `renderVerificationServiceResult` shows the verified endorsement
+  with its fingerprint, the refusal with its differences, or a report without a
+  service signature, clearly labelled, and what the signature does not say.
+- **Time.** The timestamp that comes with the answer is checked against the
+  configured time services. Where Core cannot assess it, the view says so
+  instead of calling it checked.
+- **Identity.** The application identity is shown as claimed by the app, never
+  as verified.
+
+A printable or PDF/A-3 version is not provided yet; see
+[`documentation/2026-12-17-verification-report-gui.md`](documentation/2026-12-17-verification-report-gui.md)
+for what would have to be specified first and for the open points of the flow.
+
 Expand **Reading evidence** in a session or call `measurementTraces(review, sessionIndex)`.
 Each entry identifies the report by SHA-256 and the reading by JSON Pointer.
 The view links OCMF document hashes, measurement times, meter and EVSE to

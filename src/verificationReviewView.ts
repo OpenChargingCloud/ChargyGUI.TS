@@ -3,13 +3,54 @@ import { renderSessionVerificationView } from './sessionVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
 import { measurementTraces, type MeasurementTrace } from './measurementTrace.js';
 import type { IEVRenderOptions } from './evLocalization.js';
-import type { ReviewDecisionLog, ReviewExport, ReviewFormat, ReviewReplayOptions, VerificationReview } from './verificationEvidence.js';
+import { verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import {
+    supportsVerificationEndorsements,
+    type ReviewDecisionLog, type ReviewEndorsementDraft, type ReviewEndorsementInput, type ReviewEndorsementKey,
+    type ReviewEndorsementPreview, type ReviewEndorsementReplay, type ReviewEndorsementRole, type ReviewEndorsementTrust,
+    type ReviewEndorsements, type ReviewExport, type ReviewFormat, type ReviewReplay, type ReviewReplayOptions,
+    type ReviewTimeRequest, type VerificationReview
+} from './verificationEvidence.js';
+
+/** What the host's signing dialog must show before the signature. */
+export interface ReviewSigningContext {
+    readonly statement: 'replayed' | 'acknowledged';
+    /** The replay of this view the signature refers to, or null if none took place. */
+    readonly replay: ReviewReplay | null;
+    /** SHA-512 of the unchanged package that every signature binds. */
+    readonly packageSha512: string;
+    /**
+     * Exactly what the signature would cover, for the host's dialog, assembled without using any key.
+     * Render it with `renderEndorsementPreview`. Only the host's own claims are open: role, authority,
+     * file reference, claimed time and, for a replay, the signing application.
+     */
+    readonly preview: (draft: ReviewEndorsementDraft) => Promise<ReviewEndorsementPreview>;
+}
+
+/** Chosen by the host after an explicit confirmation. The statement follows from the replay, never from the host. */
+export interface ReviewSigner {
+    readonly role: ReviewEndorsementInput['role'];
+    readonly key: ReviewEndorsementKey;
+    readonly authority?: string;
+    readonly reference?: string;
+    readonly claimedAt?: number;
+    /** Used only for a replayed statement. */
+    readonly application?: Extract<ReviewEndorsementInput, { statement: 'replayed' }>['application'];
+}
 
 export interface ReviewViewOptions extends Omit<IEVRenderOptions, 'energyBalancePolicy'> {
     /** Host saves or shares only after an explicit click. */
     readonly onExport?: (file: ReviewExport) => void | Promise<void>;
     /** Each replay asks the host for current local trust and verification settings. */
     readonly replayOptions?: () => ReviewReplayOptions | Promise<ReviewReplayOptions>;
+    /** Locally selected keys per role. Without them endorsements are listed as unchecked claims. */
+    readonly endorsementTrust?: () => ReviewEndorsementTrust;
+    /** Host dialog for an endorsement. Undefined cancels. */
+    readonly endorse?: (context: ReviewSigningContext) => Promise<ReviewSigner | undefined>;
+    /** Host asks for consent, sends only the request and returns the token. Undefined cancels. */
+    readonly requestTimestamp?: (request: ReviewTimeRequest) => Promise<Uint8Array | undefined>;
+    /** Receives the new review after an endorsement or timestamp. Required for both actions. */
+    readonly onChange?: (review: VerificationReview) => void;
 }
 
 /** RFC 6901 report pointers only. Never follow inherited properties or external links. */
@@ -31,12 +72,7 @@ type Decision = ReviewDecisionLog['decisions'][number];
 /** A passive view until the host supplies export or replay actions. All imported strings are text nodes. */
 export function renderVerificationReview(review: VerificationReview, doc: Document, options: ReviewViewOptions = {}): HTMLElement {
     const { report, decisionLog } = review;
-    const de = options.language?.toLowerCase().startsWith('de');
-    function t(key: string, en: string, german: string): string {
-        const id = 'verificationReview.' + key;
-        const translated = options.localize?.(id);
-        return translated && translated !== id ? translated : de ? german : en;
-    }
+    const { t, german: de } = verificationTexts('verificationReview', options);
     const root = doc.createElement('section');
     root.className = 'verificationReview';
     const heading = t('report', 'Verification report', 'Prüfbericht');
@@ -71,6 +107,142 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
         const line = files.appendChild(doc.createElement('li'));
         line.textContent = [input.name, input.mediaType, String(input.bytes) + ' B'].filter(Boolean).join(' · ');
         line.appendChild(doc.createElement('code')).textContent = ' SHA-256 ' + input.sha256;
+    }
+
+    function section(name: string, title: string): HTMLElement {
+        const part = root.appendChild(doc.createElement('section'));
+        part.setAttribute('data-section', name);
+        part.appendChild(doc.createElement('h4')).textContent = title;
+        return part;
+    }
+    function fieldsIn(parent: HTMLElement): (label: string, value: string) => void {
+        const fields = parent.appendChild(doc.createElement('dl'));
+        return (label, value) => {
+            fields.appendChild(doc.createElement('dt')).textContent = label;
+            fields.appendChild(doc.createElement('dd')).textContent = value;
+        };
+    }
+    const claimed = (time: string): string => time + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig');
+
+    if (review.hasPackage) {
+        const software = section('application', t('software', 'Software identity', 'Softwareidentität'));
+        software.appendChild(doc.createElement('p')).textContent = t('softwareClaim',
+            'Claims of the producing application. They name the build to obtain for a replay and prove neither that it ran nor that it was unmodified.',
+            'Angaben der erzeugenden Anwendung. Sie nennen den Build für eine Nachrechnung und belegen weder, dass er lief, noch, dass er unverändert war.');
+        const field = fieldsIn(software);
+        const identity = review.application;
+        if (!identity) field(t('application', 'Application', 'Anwendung'), t('noApplication',
+            'Not recorded (manifest v1)', 'Nicht angegeben (Manifest v1)'));
+        else {
+            const app = identity.application;
+            field(t('application', 'Application', 'Anwendung'), [app.name, app.version, app.commit].filter(Boolean).join(' · '));
+            for (const component of identity.components) field(component.name, component.version);
+            field(t('runtime', 'Runtime', 'Laufzeitumgebung'), [identity.runtime.kind, identity.runtime.description].filter(Boolean).join(' · '));
+            if (identity.origin) field(t('origin', 'Origin', 'Herkunft'), identity.origin);
+            if (identity.artifacts.length) {
+                const files = software.appendChild(doc.createElement('details'));
+                files.appendChild(doc.createElement('summary')).textContent =
+                    t('artifacts', 'Delivered files', 'Ausgelieferte Dateien') + ' (' + String(identity.artifacts.length) + ')';
+                const rows = files.appendChild(doc.createElement('ol'));
+                for (const artifact of identity.artifacts) {
+                    const row = rows.appendChild(doc.createElement('li'));
+                    row.textContent = artifact.path + ' · ' + String(artifact.bytes) + ' B';
+                    row.appendChild(doc.createElement('code')).textContent = ' SHA-256 ' + artifact.sha256;
+                }
+            }
+        }
+    }
+
+    const chain = review.chain;
+    const times = section('times', t('times', 'Times', 'Zeiten'));
+    const time = fieldsIn(times);
+    time(t('reportCreated', 'Report created', 'Bericht erstellt'),
+        report.createdAt ? claimed(report.createdAt) : t('noTime', 'Not recorded', 'Nicht angegeben'));
+    let timestamps = t('noTimestamp', 'None. The report has no independent evidence of time.',
+        'Keiner. Der Bericht hat keinen unabhängigen Zeitnachweis.');
+    if (chain?.timeRounds) timestamps = t('timeRounds', 'Parallel time rounds. Check them in the long-term review.',
+        'Parallele Zeitrunden. Prüfung in der Langzeitprüfung.');
+    else if (chain?.timestamps) timestamps = String(chain.timestamps) + ' · ' + t('checkTimestamps',
+        'not yet checked. Authority, time and continuity are checked in the long-term review.',
+        'noch nicht geprüft. Zeitautorität, Zeit und Kontinuität prüft die Langzeitprüfung.');
+    time(t('timestamps', 'Independent timestamps', 'Unabhängige Zeitstempel'), timestamps);
+
+    function roleLabel(role: ReviewEndorsementRole): string {
+        switch (role) {
+            case 'officer':     return t('officer', 'Person, e.g. at a calibration authority', 'Person, z. B. bei einer Eichbehörde');
+            case 'service':     return t('serviceRole', 'Verification service, signing for its operator',
+                'Prüfdienst, signiert für seinen Betreiber');
+            case 'application': return t('applicationRole', 'Checking application', 'Prüfende Anwendung');
+        }
+    }
+    const matchLabel = (same: boolean): string => same
+        ? t('match', 'Match', 'Identisch') : t('different', 'Different', 'Abweichung');
+
+    /** Every outcome of the signer's own replay, including a negative one. Shown in the order of the format. */
+    function replayFields(replay: ReviewEndorsementReplay): [string, string][] {
+        return [
+            [t('replayedWith', 'Replayed with', 'Nachgerechnet mit'), [
+                replay.implementation.name + ' ' + replay.implementation.version,
+                replay.application
+                    ? replay.application.application.name + ' ' + replay.application.application.version : null
+            ].filter(Boolean).join(' · ')],
+            [t('replayReproduced', 'Reproduced', 'Reproduziert'), matchLabel(replay.reproduced)],
+            [t('replayReport', 'Report byte for byte', 'Bericht byteweise'), matchLabel(replay.reportMatches)],
+            [t('replayFindings', 'Findings apart from the software', 'Befunde ohne die Software'), matchLabel(replay.findingsMatch)],
+            [t('replayPolicy', 'Archived policy', 'Archivierte Richtlinie'), matchLabel(replay.policyMatches) +
+                ' · SHA-256 ' + replay.policySha256],
+            [t('replayManifest', 'Manifest signature at the replay', 'Manifestsignatur bei der Nachrechnung'),
+                replay.manifestSignature === 'verified'
+                    ? t('verified', 'Verified', 'Geprüft')
+                    : t('manifestUnsigned', 'Unsigned, the package itself was not authenticated',
+                        'Unsigniert, das Paket selbst wurde nicht authentifiziert')],
+            [t('replayDigests', 'Report SHA-256, packaged and replayed', 'Bericht SHA-256, verpackt und nachgerechnet'),
+                replay.originalReportSha256 + ' / ' + replay.actualReportSha256]
+        ];
+    }
+
+    function showEndorsements(part: HTMLElement, result: ReviewEndorsements, checked: boolean): void {
+        const rows = part.appendChild(doc.createElement('ol'));
+        for (const endorsement of result.endorsements) {
+            const { claim } = endorsement;
+            const row = rows.appendChild(doc.createElement('li'));
+            row.setAttribute('data-signature', checked ? endorsement.signature : 'unchecked');
+            const field = fieldsIn(row);
+            field(t('role', 'Role', 'Rolle'), roleLabel(claim.role));
+            const replay = claim.replay;
+            field(t('statement', 'Statement', 'Aussage'), replay
+                ? t('replayed', 'Replayed the package itself', 'Paket selbst nachgerechnet') + ' · ' + (replay.reproduced
+                    ? t('reproduced', 'Reproduced', 'Reproduziert') : t('mismatch', 'Replay differs', 'Abweichung bei erneuter Prüfung'))
+                : t('acknowledged', 'Acknowledged without an own replay', 'Zur Kenntnis genommen, ohne eigene Nachrechnung'));
+            if (replay) for (const [label, value] of replayFields(replay)) field(label, value);
+            if (claim.authority) field(t('authority', 'Authority', 'Behörde'), claim.authority);
+            if (claim.reference) field(t('reference', 'Reference', 'Aktenzeichen'), claim.reference);
+            if (claim.claimedAt !== null) field(t('signed', 'Signed', 'Signiert'), claimed(new Date(claim.claimedAt).toISOString()));
+            const signature: Record<typeof endorsement.signature, string> = {
+                verified: t('endorsementVerified', 'Verified for this role', 'Für diese Rolle geprüft'),
+                unknownSigner: t('unknownSigner', 'Unknown key', 'Unbekannter Schlüssel'),
+                invalidSignature: t('invalidSignature', 'Invalid signature', 'Ungültige Signatur'),
+                roleMismatch: t('roleMismatch', 'Key not trusted for this role', 'Schlüssel für diese Rolle nicht vertrauenswürdig')
+            };
+            field(t('signature', 'Signature', 'Signatur'), checked ? signature[endorsement.signature]
+                : t('unchecked', 'Not checked, no local keys selected', 'Nicht geprüft, keine lokalen Schlüssel gewählt'));
+            field(t('key', 'Key', 'Schlüssel'), endorsement.keyId);
+            const covering = endorsement.coveringTimestamps.length + endorsement.coveringTimeRounds.length;
+            field(t('covered', 'Later timestamps', 'Spätere Zeitstempel'), covering ? String(covering) : t('notCovered',
+                'None. The time of this signature is not independently evidenced.', 'Keiner. Die Zeit dieser Signatur ist nicht unabhängig belegt.'));
+        }
+    }
+    if (chain?.endorsements && supportsVerificationEndorsements()) {
+        const part = section('endorsements', t('endorsements', 'Signatures about this package', 'Signaturen zu diesem Paket'));
+        part.appendChild(doc.createElement('p')).textContent = t('endorsementMeaning',
+            'Each signature states who said what about these exact bytes. It never makes the package more valid.',
+            'Jede Signatur sagt, wer was über genau diese Bytes erklärt. Sie macht das Paket nie gültiger.');
+        const trust = options.endorsementTrust;
+        try {
+            showEndorsements(part, review.endorsements(trust ? trust() : { endorsers: [] }), trust !== undefined);
+        } catch (error) {
+            part.appendChild(doc.createElement('p')).textContent = error instanceof Error ? error.message : String(error);
+        }
     }
 
     function showTrace(row: HTMLElement, trace: MeasurementTrace): void {
@@ -174,6 +346,18 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     };
     page();
 
+    const limits = section('limits', t('limits', 'What this report does not establish', 'Was dieser Bericht nicht belegt'));
+    const notes = limits.appendChild(doc.createElement('ul'));
+    for (const [en, german] of [
+        ['A valid signature does not show that its key was authorized for the meter or the station.',
+            'Eine gültige Signatur zeigt nicht, dass ihr Schlüssel für den Zähler oder die Station berechtigt war.'],
+        ['The report does not show that a bill is correct.', 'Der Bericht belegt keine richtige Abrechnung.'],
+        ['Times claimed by the producer or a signer are not independent evidence of time.',
+            'Vom Ersteller oder einem Unterzeichner behauptete Zeiten sind kein unabhängiger Zeitnachweis.'],
+        ['Results depend on the rules and keys chosen at the time. A replay with other rules can differ.',
+            'Ergebnisse hängen von den damals gewählten Regeln und Schlüsseln ab. Eine Nachrechnung mit anderen Regeln kann abweichen.']
+    ] as const) notes.appendChild(doc.createElement('li')).textContent = de ? german : en;
+
     const actions = root.appendChild(doc.createElement('section'));
     const status = actions.appendChild(doc.createElement('p'));
     status.setAttribute('role', 'status');
@@ -197,9 +381,11 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     if (save) {
         const formats: ReviewFormat[] = ['report', 'mcbor', 'decisions'];
         if (review.hasPackage) formats.push('vep');
+        if (review.hasChain) formats.push('vepl');
         for (const format of formats) {
             const name = { report: 'verification.json', mcbor: 'verification.mcbor', decisions: 'decisions.json',
-                vep: t('exportVEP', 'Export VEP including original files and policy', 'VEP mit Originaldateien und Richtlinie exportieren') }[format];
+                vep: t('exportVEP', 'Export VEP including original files and policy', 'VEP mit Originaldateien und Richtlinie exportieren'),
+                vepl: t('exportVEPL', 'Export VEPL including signatures and timestamps', 'VEPL mit Signaturen und Zeitstempeln exportieren') }[format];
             action(format, name, async () => {
                 const file = review.exportFile(format);
                 await save(file);
@@ -207,6 +393,7 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             });
         }
     }
+    let lastReplay: ReviewReplay | null = null;
     const settings = options.replayOptions;
     if (settings && review.hasPackage) {
         const result = root.appendChild(doc.createElement('section'));
@@ -214,6 +401,7 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
         action('replay', t('replay', 'Replay offline', 'Offline erneut prüfen'), async () => {
             clearElement(result);
             const replay = await review.replay(await settings());
+            lastReplay = replay;
             const match = (same: boolean): string => same ? t('match', 'Match', 'Identisch') : t('different', 'Different', 'Abweichung');
             result.appendChild(doc.createElement('p')).textContent = [
                 heading + ' · ' + match(replay.reportMatches),
@@ -225,6 +413,106 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             return replay.reproduced ? t('reproduced', 'Reproduced', 'Reproduziert') :
                 t('mismatch', 'Replay differs', 'Abweichung bei erneuter Prüfung');
         });
+    }
+    const { endorse, requestTimestamp, onChange } = options;
+    const cancelled = (): string => t('cancelled', 'Cancelled', 'Abgebrochen');
+    if (onChange && review.hasPackage && supportsVerificationEndorsements()) {
+        if (endorse) action('endorse', t('endorse', 'Sign this report', 'Diesen Bericht signieren'), async () => {
+            const replay = lastReplay;
+            const signer = await endorse({
+                statement: replay ? 'replayed' : 'acknowledged', replay, packageSha512: review.packageSha512,
+                preview: draft => review.endorsementPreview(draft, replay)
+            });
+            if (!signer) return cancelled();
+            const { key, application, ...claims } = signer;
+            const input: ReviewEndorsementInput = replay
+                ? { ...claims, statement: 'replayed', reproduction: replay, ...(application ? { application } : {}) }
+                : { ...claims, statement: 'acknowledged' };
+            onChange(review.withEndorsement(input, key));
+            return t('endorsed', 'Signed', 'Signiert');
+        });
+        if (requestTimestamp) action('timestamp', t('requestTimestamp', 'Request an independent timestamp', 'Unabhängigen Zeitstempel anfordern'),
+            async () => {
+                const token = await requestTimestamp(review.timeRequest());
+                if (!token) return cancelled();
+                onChange(review.withTimestamp(token));
+                return t('timestamped', 'Timestamp added. Check it in the long-term review.',
+                    'Zeitstempel hinzugefügt. Prüfung in der Langzeitprüfung.');
+            });
+    }
+    return root;
+}
+
+export interface EndorsementPreviewOptions extends VerificationTextOptions {
+    /** Who will sign, as the host names the key, e.g. "Smartcard of the officer on duty". Shown as the host's own claim. */
+    readonly signer?: string;
+}
+
+/**
+ * Package 9: show exactly what will be signed, before the key is used. The preview is the payload
+ * itself, so a `replayed` statement always comes with the outcome of a local replay and an
+ * `acknowledged` statement says in plain words that none took place.
+ */
+export function renderEndorsementPreview(preview: ReviewEndorsementPreview, doc: Document,
+                                         options: EndorsementPreviewOptions = {}): HTMLElement {
+    const { t } = verificationTexts('endorsementPreview', options);
+    const root = doc.createElement('section');
+    root.className = 'endorsementPreview';
+    root.setAttribute('data-section', 'endorsementPreview');
+    root.setAttribute('data-statement', preview.statement);
+    root.appendChild(doc.createElement('h3')).textContent = t('title', 'What you are about to sign', 'Was Sie signieren werden');
+    root.appendChild(doc.createElement('p')).textContent = preview.statement === 'replayed'
+        ? t('replayedNote', 'Your signature states that you replayed exactly these bytes yourself and what you found. It does not make the package more valid.',
+            'Ihre Signatur erklärt, dass Sie genau diese Bytes selbst nachgerechnet haben, und was dabei herauskam. Sie macht das Paket nicht gültiger.')
+        : t('acknowledgedNote', 'No replay took place. Your signature states this explicitly: you acknowledge the package without having recomputed it.',
+            'Es fand keine Nachrechnung statt. Ihre Signatur erklärt das ausdrücklich: Sie nehmen das Paket zur Kenntnis, ohne es nachgerechnet zu haben.');
+    const fields = root.appendChild(doc.createElement('dl'));
+    const field = (label: string, value: string): void => {
+        fields.appendChild(doc.createElement('dt')).textContent = label;
+        fields.appendChild(doc.createElement('dd')).textContent = value;
+    };
+    field(t('package', 'Package', 'Paket') + ' SHA-512', preview.packageSha512);
+    field(t('role', 'Role', 'Rolle'), preview.role);
+    field(t('statement', 'Statement', 'Aussage'), preview.statement === 'replayed'
+        ? t('replayed', 'Replayed it myself', 'Selbst nachgerechnet')
+        : t('acknowledged', 'Acknowledged, not replayed', 'Zur Kenntnis genommen, nicht nachgerechnet'));
+    field(t('authority', 'Authority', 'Behörde'), preview.authority ?? t('none', 'None', 'Keine'));
+    field(t('reference', 'File reference', 'Aktenzeichen'), preview.reference ?? t('none', 'None', 'Keine'));
+    field(t('claimedAt', 'Claimed signing time', 'Behauptete Signaturzeit'), preview.claimedAt === null
+        ? t('none', 'None', 'Keine')
+        : new Date(preview.claimedAt).toISOString() + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig'));
+    if (options.signer) field(t('signer', 'Key', 'Schlüssel'), options.signer);
+    const replay = preview.replay;
+    if (replay) {
+        const part = root.appendChild(doc.createElement('section'));
+        part.setAttribute('data-section', 'previewReplay');
+        part.appendChild(doc.createElement('h4')).textContent = t('replayTitle', 'Outcome of your replay', 'Ergebnis Ihrer Nachrechnung');
+        const outcome = part.appendChild(doc.createElement('dl'));
+        const line = (label: string, value: string): void => {
+            outcome.appendChild(doc.createElement('dt')).textContent = label;
+            outcome.appendChild(doc.createElement('dd')).textContent = value;
+        };
+        const yes = (ok: boolean): string => ok ? t('yes', 'Yes', 'Ja') : t('no', 'No', 'Nein');
+        line(t('reproduced', 'Reproduced', 'Reproduziert'), yes(replay.reproduced));
+        line(t('reportMatches', 'Report byte for byte', 'Bericht byteweise'), yes(replay.reportMatches));
+        line(t('findingsMatch', 'Findings apart from the software', 'Befunde ohne die Software'), yes(replay.findingsMatch));
+        line(t('policyMatches', 'Archived policy used', 'Archivierte Richtlinie verwendet'), yes(replay.policyMatches));
+        line(t('policySha256', 'Archived policy', 'Archivierte Richtlinie') + ' SHA-256', replay.policySha256);
+        line(t('manifestSignature', 'Manifest signature', 'Manifestsignatur'), replay.manifestSignature === 'verified'
+            ? t('verified', 'Verified', 'Geprüft')
+            : t('unsigned', 'Unsigned, the package itself was not authenticated',
+                'Unsigniert, das Paket selbst wurde nicht authentifiziert'));
+        line(t('implementation', 'Replayed with', 'Nachgerechnet mit'), replay.implementation.name + ' ' + replay.implementation.version);
+        line(t('reportDigests', 'Report SHA-256, packaged and replayed', 'Bericht SHA-256, verpackt und nachgerechnet'),
+            replay.originalReportSha256 + ' / ' + replay.actualReportSha256);
+        if (replay.application) {
+            const app = replay.application.application;
+            line(t('application', 'Signing application, as it describes itself', 'Signierende Anwendung, nach eigener Angabe'),
+                [app.name, app.version, app.commit].filter(Boolean).join(' · '));
+        }
+        if (!replay.reproduced) part.appendChild(doc.createElement('p')).textContent = t('negative',
+            'Your replay differs from the packaged result. A signature over this outcome states that you could not reproduce it.',
+            'Ihre Nachrechnung weicht vom verpackten Ergebnis ab. Eine Signatur über dieses Ergebnis erklärt, dass Sie es nicht reproduzieren konnten.');
     }
     return root;
 }

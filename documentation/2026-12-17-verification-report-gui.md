@@ -1,0 +1,237 @@
+# GUI for signed verification reports: what is built, what was assumed, what is missing
+
+Status: 17 December 2026, ChargyGUI.TS against ChargyCore.TS 0.24.0 (tarball
+`open-charging-cloud-chargy-core-0.24.0.tgz`, SHA-256
+`9216ad8b45f7cbe78b13a4af1a9f3538c525ae3616555bde39d1186c7118a515`, not yet on npm).
+
+This records the GUI side of packages 5, 8 and 9 of the
+[work plan](../../ChargyCore.TS/documentation/2026-12-16-verification-report-work-plan.md)
+and, above all, every point at which the specification did not answer a question the
+implementation had to answer. The gap list is the main purpose of this document.
+
+## 1. What is built
+
+### Package 5, completed for the final 0.24.0 format
+
+- `replay.core` became `replay.implementation` with name and version;
+  `replay.application` is a full application identity, so the name sits at
+  `replay.application.application.name`.
+- The role `service` has a label of its own: "Verification service, signing for its
+  operator" / "Prüfdienst, signiert für seinen Betreiber".
+- Every endorsement now shows `reproduced`, `reportMatches`, `findingsMatch`,
+  `policyMatches` with `policySha256`, `manifestSignature` and both report digests.
+- `VerificationReview.packageSha512` exposes the digest every endorsement binds, taken
+  from Core (`verifyEvidenceEndorsements(...).packageSha512`), not computed here.
+
+### Package 8, host-agnostic building blocks for the WebApp service flow
+
+`src/verificationService.ts` and `src/verificationServiceView.ts`. The host supplies the
+operator name, the purpose wording, the transport, the pinned service key and the time
+service configuration. The GUI supplies the views and the checks.
+
+- `verificationSubmission(review)` states what would leave the device: the bytes, the
+  digest, the original files with their hashes, the session count, the claimed application
+  identity and whether the manifest is signed.
+- `renderVerificationSubmissionNotice` is the notice and confirmation of D6, in German and
+  English: what is sent, to whom, for what purpose, that the packages stay stored at the
+  service without automatic deletion, the fingerprint the answer will be checked against,
+  and the original files by name and hash. It is not a consent dialog: the text says the
+  service can only replay and sign what it receives, and the second button keeps the
+  package here, without a service signature.
+- `submitForEndorsement` sends through the host transport and checks the answer:
+  the returned chain must wrap exactly the bytes that were sent, must not have dropped
+  signatures that were sent with it, and the `service` endorsement is verified against the
+  key the host pinned, never against a key from the answer.
+- `renderVerificationServiceResult` shows the verified endorsement with the fingerprint of
+  the pinned key, or the refusal with the returned differences, or a report without a
+  service signature, clearly labelled, including what the signature does and does not say.
+- The application identity is shown as claimed by the app, never as verified, in the
+  notice and in the report view.
+- The timestamp that comes with the answer is checked against the host's configured time
+  services through `reviewLongTermArchive`, and reported as unchecked whenever that is not
+  possible (see gap G1).
+
+### Package 9, GUI part of the officer's signature
+
+- `VerificationReview.endorsementPreview(draft, replay)` returns exactly the payload a
+  signature would cover, before any key is used, and `renderEndorsementPreview` shows it.
+- A `replayed` statement always carries the outcome of a local replay of these exact bytes;
+  without a replay the preview and the signature say in plain words that none took place.
+- Key access stays with the host. The GUI never sees a private key.
+
+## 2. Assumptions that had to be made
+
+Each is marked in the code at the place it applies and covered by a test.
+
+1. **The service request and response format is not specified.** `ServiceTransport` is a
+   host adapter: the GUI defines three outcomes (`endorsed`, `refused`, `failed`) and no
+   wire format at all. The host maps HTTP status codes, error bodies and content types.
+2. **`differences` is assumed to be Core's own notation**, JSON Pointers into the report as
+   `IEvidenceReproduction.differences` produces them, capped and with a `truncated` flag.
+   The GUI only displays them as text.
+3. **The submission is the current evidence**: the `.vep` when nothing surrounds it, the
+   `.vepl` chain once an endorsement or timestamp does, so an officer signature made before
+   the upload is not lost. The work plan only describes the first case.
+4. **The fingerprint is the COSE public key thumbprint** that Core's `longTermKeyId`
+   produces, displayed in groups of eight hex digits (`fingerprintGroups`). No
+   human-comparable fingerprint format is specified.
+5. **The preview is assembled in the GUI** because Core has no preview API. Every field
+   comes from a Core value for this review: `packageSha512` from
+   `verifyEvidenceEndorsements`, `policySha256` from `evidencePolicySha256` or the
+   approved digest, `manifestSignature` from a decode with the replay's own trust, the
+   report digests from `sha256(canonicalJSONBytes(report))`, `implementation` from
+   `verificationSoftware`, the identity from `normalizeApplicationIdentity`.
+   `tests/verificationEndorsements.test.ts` compares a preview with the claim that is
+   actually signed, field by field, so a divergence fails the build rather than misleading
+   an officer.
+6. **Only the last `service` endorsement counts** as the answer to this request; earlier
+   ones are treated as belonging to earlier rounds.
+
+## 3. Specification gaps
+
+### Core format
+
+- **G1. The timestamp of a WebApp package cannot be assessed.** D2 says the WebApp shows
+  the timestamp and checks it against the configured time services, but
+  `verifyLongTermEvidence` refuses any package without a trusted manifest signer
+  ("Long-term verification requires a trusted manifest signer"), and a package created in
+  a browser is unsigned by construction (`manifestSignature: unsigned`). There is no other
+  API for authenticating a timestamp in a chain. Either Core assesses time evidence over an
+  unsigned package, or the flow needs a different answer. Covered by a test that asserts
+  the GUI reports the timestamp as unchecked, not as checked.
+- **G2. A serial timestamp carries no time evidence.** `appendEvidenceTimestamp` adds an
+  entry, but `verifyLongTermEvidence` then reports `NO_QUORUM_PROOF` with zero time rounds:
+  only `appendTimeRound` produces quorum votes. So the service's timestamp of D2 has to be
+  a time round, not a serial timestamp, if anyone is to assess it. The work plan does not
+  say which of the two the service produces.
+- **G3. An RFC 3161 token can only enter the chain as a time round.**
+  `appendEvidenceTimestamp` takes a COSE token from `signEvidenceTimeRequest`; an RFC 3161
+  token exists only as an `ITimeToken` with `format: "rfc3161"` inside a time round, pinned
+  by certificate and policy OID in the quorum. D2 picks RFC 3161 and the PTB, which fixes
+  the answer to G2, but nothing states it.
+- **G4. Two different digests are both called `policySha256`.** The report's
+  `policySha256` and the manifest's `policySha256` differ for the same package
+  (`bc90de…` against `84742f…` in the test fixture), and an endorsement's
+  `replay.policySha256` is the manifest one. The schema says "the policy the replay used …
+  equals the packaged policy when `policyMatches`", which reads as the report's digest.
+  The GUI labels it as the archived policy; the wording in Core should say which.
+- **G5. No preview of an endorsement payload.** See assumption 5. A
+  `previewEvidenceEndorsement(evidence, input)` in Core would let an officer see what is
+  signed without the GUI reconstructing it.
+- **G6. The application identity check has no field.** Package 6 wants the service to
+  record whether the claimed identity matches a published release. Endorsement format v1
+  has nowhere to put it, so the app cannot show it either.
+
+### Service API
+
+- **G7. Request and response format, and the error cases.** Content type, size limit,
+  status codes, and how a refusal, a rate limit, an unsupported manifest version, an
+  oversized package and an internal error are told apart. The GUI currently collapses
+  everything that is not a signed answer or a replayed refusal into `failed` with a text.
+- **G8. The shape of `differences`.** See assumption 2. Also whether the service reports
+  differences in its own report or only the paths, and whether a refusal is signed at all:
+  today it is unsigned, so nothing proves the service refused rather than someone in the
+  middle.
+- **G9. What the service accepts.** A `.vep` only, or a `.vepl` chain with earlier
+  signatures? `reproduceEvidencePackage` cannot be called on a chain; the service has to
+  call `extractOriginalEvidencePackage` first and append to the chain it received. Also
+  whether it must preserve earlier entries, which the GUI now checks for.
+- **G10. Which trust the service replays with.** The documented
+  `{ trust: { allowUnsigned: true } }` throws on a package whose manifest *is* signed
+  ("No trusted signer for …evidence-manifest+cbor"), so a service that accepts both has to
+  branch. Not specified.
+- **G11. Key rollover and revocation.** The flow pins one service key. Nothing says how a
+  rollover reaches a deployed app, what an app does with an endorsement signed by a
+  retired key, or how a revocation is published.
+- **G12. Whether the service answers with the timestamp at all.** D2 says it fetches one
+  right after signing, but not whether the answer waits for it, carries it separately, or
+  may come back signed but not yet stamped.
+
+### Host, that is WebApp, Desktop and Mobile
+
+- **G13. How the service key and its fingerprint reach the app.** "Through a separate
+  channel" is the decision; the mechanism is open. Built into the bundle, fetched from a
+  well-known URL, pinned in a release manifest, shown to the user to compare by hand? The
+  GUI takes the key and an optional provenance text from the host and displays both.
+- **G14. How time services are configured.** `reviewLongTermArchive` needs a full
+  `LongTermVerificationOptionsV3`: a long-term policy with algorithm and key history, the
+  COSE time authority keys, and a quorum with TSA certificates and policy OIDs. Where a
+  WebApp gets that, who updates it, and what the default is, is open. Today the GUI simply
+  reports "no time services configured" when the host supplies none.
+- **G15. Whether the officer's signature is timestamped.** D2 covers the service. Package 9
+  leaves open whether a timestamp is fetched after an officer signs, by whom, and whether
+  Desktop and Mobile may reach the network for it at all.
+- **G16. Where the result of the service flow is stored.** The GUI returns a new review; it
+  never saves. Whether the app keeps the signed chain, replaces the local package, or
+  offers only an export is a host decision nobody has taken.
+- **G17. The purpose and retention wording.** D6 lists what the notice must name but not
+  the text. The GUI has a built-in default for the storage sentence and takes the purpose
+  from the host, so the wording is not reviewed anywhere.
+
+### White paper
+
+- **G18. Section 8 needs the role `service` and what it does not say.** The signature is a
+  third party's statement, it rests on that operator's key management, and it says nothing
+  about whether the package was authenticated (`manifestSignature: unsigned`) or whether
+  the app was unmodified.
+- **G19. Section 13 should state that a refusal is unsigned** and that the differences are
+  an unauthenticated claim of the service.
+- **G20. Section 7 should say which timestamp form is used** once G2 and G3 are settled,
+  and that a serial COSE timestamp alone yields no quorum.
+- **G21. Section 10 should describe the case where the authority does not send the
+  package**, which produces a complete, replayable report without a service signature.
+
+## 4. PDF/A-3 (D4): what would have to be specified first
+
+Not built. Before it can be, these points need an answer. They are not implementation
+details; each changes what the document is.
+
+**Content**
+
+1. Which of the report's statements belong in the printed document, and in what order:
+   the result per session, the result per reading, or only the summary with the digests.
+2. Whether the decision log is printed at all. It has hundreds of entries for a single
+   session; printing it in full makes the record unreadable, leaving it out makes the
+   printed and the machine-readable record say different things.
+3. Which digests appear in print: the package SHA-512, the report SHA-256, the policy
+   digests (both, see G4), the input hashes.
+4. How signatures are presented: role, what each one states, the fingerprint, whether a
+   signature was verified and against which locally selected key - and how the document
+   makes clear that "verified" depended on a key chosen by whoever printed it.
+5. How the limits of the report are carried into print, so that a page pulled out of a
+   case file still says what it does not prove.
+6. Whether the claimed application identity is printed, and how it is marked as a claim.
+7. What a report without a service signature looks like, so that it cannot be mistaken for
+   a signed one, and what a refusal with differences looks like.
+8. Which language, and whether a bilingual document is required for cross-border cases.
+
+**Layout**
+
+9. Page size, margins and whether a fixed house style exists, or whether the PTB or a
+   calibration authority prescribes one.
+10. Whether a header or footer must carry the case reference and the page count, and where
+    the authority's own file number goes.
+11. Whether tables may break across pages, and what a reading table looks like when a
+    session has thousands of readings.
+12. Fonts: PDF/A-3 requires embedding, which fixes the font set; a monospaced face is
+    needed for digests.
+13. Whether a machine-readable anchor is required on the page, for example a QR code with
+    the package digest.
+
+**Embedding**
+
+14. Whether the `.vep` or the `.vepl` is embedded, and what happens when a later
+    endorsement or timestamp is added: a new PDF, or is the old one stale.
+15. The attachment's name, media type and `AFRelationship` (`Source`, `Data`,
+    `Alternative` or `Supplement`), and which conformance level is targeted (PDF/A-3a, 3b
+    or 3u). 3a needs tagging, which affects the whole layout.
+16. Whether the embedded package must also be referenced in the document's XMP metadata,
+    and with which schema.
+17. The size limit: a VEP with original records can be tens of megabytes, which an
+    archive or a court's e-filing system may refuse.
+18. Whether the PDF itself is signed (PAdES), which D3 explicitly leaves open pending the
+    answer of the calibration authorities, and if so whether the officer's endorsement and
+    the PDF signature are the same act or two.
+19. Where the document is produced. A browser cannot embed fonts without shipping them,
+    and `D:\Coding\PDF-A3` is a separate codebase; whether the GUI, the host app or a
+    service builds the document is undecided.

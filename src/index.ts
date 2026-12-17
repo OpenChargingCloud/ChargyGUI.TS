@@ -67,3 +67,6 @@ export * from "./evidenceArchiveStore.js";
 export * from "./longTermReview.js";
 export { renderPOIFailure as renderVerificationFailure } from "./poiVerificationView.js";
 export * from "./verificationReviewView.js";
+export * from "./verificationService.js";
+export * from "./verificationServiceView.js";
+export * from "./verificationTexts.js";

@@ -33,7 +33,9 @@ export default defineConfig({
                 'src/livePOISession.ts': { branches: 65 },
                 'src/verificationReviewView.ts': { branches: 75 },
                 'src/measurementTrace.ts': { branches: 80 },
-                'src/verificationEvidence.ts': { branches: 90 }
+                'src/verificationEvidence.ts': { branches: 90 },
+                'src/verificationService.ts': { branches: 60 },
+                'src/verificationServiceView.ts': { branches: 75 }
             }
         }
     }
