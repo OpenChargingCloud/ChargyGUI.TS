@@ -54,8 +54,9 @@ service configuration. The GUI supplies the views and the checks.
   what the view says.
 - The differences of a refusal are recomputed locally with `verificationReportDifferences`
   from the service's own report, which travels in the chain as `endorsements/NNNN.report.json`
-  and is bound by the signed `actualReportDigest`. Without that report the view says the
-  differences cannot be shown instead of repeating a claim.
+  and is bound by the signed `actualReportDigest`. Since the Core build of 18 December 2026
+  a refusal without that report cannot be assembled and such a chain does not open, so the
+  view no longer has a branch for differences it cannot show.
 - `renderVerificationServiceResult` shows the verified endorsement with the fingerprint of
   the pinned key, a signed refusal as a refusal, or a report without a service signature,
   clearly labelled, including what the signature does and does not say.
@@ -74,6 +75,15 @@ exported report, a report checked without the meter-key trust, a tampered export
 not open, and the four answers of a service - confirmed, refused, signed with an unknown
 key, and wrapped around another package. What the GUI shows for each file is asserted
 against Core's own expectations, including the v4 time assessment of an unsigned chain.
+
+`tests/fixtureProvenance.test.ts` guards the copy itself. `SOURCE.json` beside the fixtures
+records the source commit, the digest of every copied file and `coreBuild`, a digest over
+every file of the installed `dist`; the test compares all of it with what is installed and
+opens every fixture. The version number alone would not do: two Core builds carried the
+number 0.24.0 and disagreed about the format of `applicationCheck`, so the fixtures of the
+one stopped opening with the other while every test stayed green, because the copy and the
+installed build were both from the older state. When that test fails, copy the fixtures from
+ChargyCore.TS again and regenerate `SOURCE.json`; neither is edited by hand.
 
 ### Package 9, GUI part of the officer's signature
 
@@ -171,10 +181,10 @@ to say the same thing.
 - **G6. The application identity check has no field.** Package 6 wants the service to
   record whether the claimed identity matches a published release. Endorsement format v1
   has nowhere to put it, so the app cannot show it either.
-  **Settled in 0.24.0:** `applicationCheck` records `knownRelease` or `unknownRelease` with
-  the digest of the reference document, only for a package that carries an identity. The
-  GUI shows it as a claim of the signer, next to what it does not prove. Which document the
-  digest refers to, and how an app could learn that, is still open (G25).
+  **Settled in 0.24.0:** `applicationCheck` records `knownRelease` or `unknownRelease`, only
+  for a package that carries an identity, and since the build of 18 December 2026 it carries
+  the release itself and the URI and digest of the reference document. The GUI shows all of
+  it as a claim of the signer, next to what it does not prove (G25 is closed with it).
 - **G22. May a service answer `acknowledged`?** Core allows the statement for every role, so
   a service could sign a statement that it did not replay at all. Nothing in the flow says
   whether that is a legitimate answer, and an application has to decide what to show. The
@@ -194,9 +204,11 @@ to say the same thing.
   `findingsMatch: false`, it binds the digest of the service's own report, and that report
   travels in the chain, so the differences are recomputed locally with
   `verificationReportDifferences`. The list itself is still not signed, which the view
-  says. What remains open is whether a service must always store that report: without it
-  an application can only report that the differences are unavailable (the GUI has a test
-  for that case).
+  says.
+  **Closed, 18 December 2026:** a service must always store that report. Core refuses to
+  build or to open a `findingsMatch: false` endorsement without it, for every role, so an
+  application never faces a refusal whose differences it cannot show. The branch and the
+  test for that case are gone; the test now asserts that such a chain does not open.
 - **G23. Nothing compares two chains.** "The answer kept what was sent" has to be checked by
   the application, and `createEvidenceTimeRequest`, whose digests would show it, throws once
   a time round wraps the chain - which is exactly the shape every service answer has. The
@@ -207,6 +219,10 @@ to say the same thing.
   the specification does not say whether a service fetches a time round for a refusal as
   well, nor what an application should conclude from a signed refusal with no time
   evidence.
+  **Decided, 18 December 2026:** a refusal is stamped like a confirmation, and a refusal
+  without time evidence is still a refusal - it says what the service found, it is only not
+  dated. The GUI draws the time evidence of a refusal exactly as a confirmation's and reads
+  nothing more into a missing round.
 - **G9. What the service accepts.** A `.vep` only, or a `.vepl` chain with earlier
   signatures? `reproduceEvidencePackage` cannot be called on a chain; the service has to
   call `extractOriginalEvidencePackage` first and append to the chain it received. Also
@@ -232,6 +248,15 @@ to say the same thing.
   the digest of the document the service compared against, not the document. An application
   that shows `knownRelease` cannot say which list of releases that was, nor check it. Either
   the reference is published at a stable place, or the field says less than it appears to.
+  **Settled, 18 December 2026:** the check now carries `release` - name, version, commit and
+  the per-file digests of the release the signer matched - and `reference: { uri, digest }`.
+  An application can name the build without fetching anything, and a reader who wants to
+  check the claim has the address and the digest of the document. The three views say that
+  the link alone proves nothing and that the digest is what pins the document.
+  Two things the specification could still state in one line each: **nobody fetches that
+  URI** - not Core, not the GUI, and a page should not - so a reader checks it by hand or in
+  another tool; and **a package with no identity gets no check at all**, which is not the
+  same as `unknownRelease`, a statement about something that was never claimed.
 
 ### Host, that is WebApp, Desktop and Mobile
 

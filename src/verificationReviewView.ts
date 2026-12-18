@@ -1,9 +1,10 @@
-import { clearElement } from './domHelpers.js';
+import { clearElement, fieldsIn } from './domHelpers.js';
 import { renderSessionVerificationView } from './sessionVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
 import { measurementTraces, type MeasurementTrace } from './measurementTrace.js';
 import type { IEVRenderOptions } from './evLocalization.js';
 import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import { applicationCheckFields } from './applicationCheckView.js';
 import {
     supportsVerificationEndorsements,
     type ReviewDecisionLog, type ReviewEndorsementDraft, type ReviewEndorsementKey,
@@ -109,13 +110,6 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
         part.appendChild(doc.createElement('h4')).textContent = title;
         return part;
     }
-    function fieldsIn(parent: HTMLElement): (label: string, value: string) => void {
-        const fields = parent.appendChild(doc.createElement('dl'));
-        return (label, value) => {
-            fields.appendChild(doc.createElement('dt')).textContent = label;
-            fields.appendChild(doc.createElement('dd')).textContent = value;
-        };
-    }
     const claimed = (time: string): string => time + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig');
 
     if (review.hasPackage) {
@@ -173,11 +167,11 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
         ? t('match', 'Match', 'Identisch') : t('different', 'Different', 'Abweichung');
 
     /** A claim of the signer: the identity in the package matches a release it knows, nothing more. */
-    const checkLabel = (check: ReviewApplicationCheck): string => (check.result === 'knownRelease'
+    const checkLabel = (check: ReviewApplicationCheck): string => check.result === 'knownRelease'
         ? t('knownRelease', 'Matches a published release, as the signer claims',
             'Stimmt mit einer veröffentlichten Version überein, nach Angabe des Signierenden')
         : t('unknownRelease', 'No published release of the signer matches',
-            'Keine dem Signierenden bekannte Veröffentlichung passt')) + ' · ' + check.reference;
+            'Keine dem Signierenden bekannte Veröffentlichung passt');
 
     /** Every outcome of the signer's own replay, including a negative one. Shown in the order of the format. */
     function replayFields(replay: ReviewEndorsementReplay): [string, string][] {
@@ -216,8 +210,8 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
                     ? t('reproduced', 'Reproduced', 'Reproduziert') : t('mismatch', 'Replay differs', 'Abweichung bei erneuter Prüfung'))
                 : t('acknowledged', 'Acknowledged without an own replay', 'Zur Kenntnis genommen, ohne eigene Nachrechnung'));
             if (replay) for (const [label, value] of replayFields(replay)) field(label, value);
-            if (claim.applicationCheck) field(t('applicationCheck', 'Application identity against known releases',
-                'Anwendungsidentität gegen bekannte Veröffentlichungen'), checkLabel(claim.applicationCheck));
+            if (claim.applicationCheck)
+                applicationCheckFields(doc, t, field, claim.applicationCheck, checkLabel(claim.applicationCheck));
             if (replay && !replay.findingsMatch) {
                 row.setAttribute('data-findings', 'differ');
                 field(t('refusal', 'Outcome', 'Ergebnis'), t('refused',
@@ -229,9 +223,10 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
                     for (const path of differences) row.appendChild(doc.createElement('pre')).textContent = path;
                     if (truncated) row.appendChild(doc.createElement('p')).textContent =
                         t('truncated', 'Additional differences omitted', 'Weitere Abweichungen ausgeblendet');
-                } else row.appendChild(doc.createElement('p')).textContent = t('noStoredReport',
-                    'The signer did not store its own report, so the differences cannot be shown.',
-                    'Der Signierende hat seinen eigenen Bericht nicht beigelegt, die Abweichungen sind daher nicht darstellbar.');
+                }
+                // No branch for a missing report: since Core 0.24.0 a refusal is only accepted
+                // together with the report it refuses with, and a chain without it does not open.
+                // Nothing can reach this view that would need an excuse for empty differences.
             }
             if (claim.authority) field(t('authority', 'Authority', 'Behörde'), claim.authority);
             if (claim.reference) field(t('reference', 'Reference', 'Aktenzeichen'), claim.reference);
@@ -483,11 +478,7 @@ export function renderEndorsementPreview(preview: ReviewEndorsementPreview, doc:
             'Ihre Signatur erklärt, dass Sie genau diese Bytes selbst nachgerechnet haben, und was dabei herauskam. Sie macht das Paket nicht gültiger.')
         : t('acknowledgedNote', 'No replay took place. Your signature states this explicitly: you acknowledge the package without having recomputed it.',
             'Es fand keine Nachrechnung statt. Ihre Signatur erklärt das ausdrücklich: Sie nehmen das Paket zur Kenntnis, ohne es nachgerechnet zu haben.');
-    const fields = root.appendChild(doc.createElement('dl'));
-    const field = (label: string, value: string): void => {
-        fields.appendChild(doc.createElement('dt')).textContent = label;
-        fields.appendChild(doc.createElement('dd')).textContent = value;
-    };
+    const field = fieldsIn(root);
     field(t('package', 'Package', 'Paket'), preview.packageDigest);
     field(t('role', 'Role', 'Rolle'), preview.role);
     field(t('statement', 'Statement', 'Aussage'), preview.statement === 'replayed'
@@ -499,12 +490,9 @@ export function renderEndorsementPreview(preview: ReviewEndorsementPreview, doc:
         ? t('none', 'None', 'Keine')
         : new Date(preview.claimedAt).toISOString() + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig'));
     const check = preview.applicationCheck;
-    if (check) field(t('applicationCheck', 'Application identity against known releases',
-        'Anwendungsidentität gegen bekannte Veröffentlichungen'),
-        (check.result === 'knownRelease'
-            ? t('knownRelease', 'Matches a published release', 'Stimmt mit einer veröffentlichten Version überein')
-            : t('unknownRelease', 'No published release matches', 'Keine veröffentlichte Version passt')) +
-        ' · ' + check.reference);
+    if (check) applicationCheckFields(doc, t, field, check, check.result === 'knownRelease'
+        ? t('knownRelease', 'Matches a published release', 'Stimmt mit einer veröffentlichten Version überein')
+        : t('unknownRelease', 'No published release matches', 'Keine veröffentlichte Version passt'));
     if (options.signer) field(t('signer', 'Key', 'Schlüssel'), options.signer);
     const replay = preview.replay;
     if (replay) {

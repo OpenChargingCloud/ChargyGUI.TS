@@ -29,6 +29,9 @@ interface Expectation {
     readonly endorsements?: readonly {
         readonly role: string; readonly signature: string; readonly statement: string; readonly authority: string;
         readonly findingsMatch: boolean; readonly applicationCheck: string;
+        /** `name version` of the release the signer named, or absent for `unknownRelease`. */
+        readonly release?: string;
+        readonly releaseReference: { readonly uri: string; readonly digest: string };
         readonly coveringTimeRounds: readonly number[]; readonly differences: readonly string[];
     }[];
     readonly time?: {
@@ -94,8 +97,13 @@ describe('Verification report flow, step 2: the answer of the service', () => {
                 expect(entry.coveringTimeRounds).toEqual(expectation.coveringTimeRounds);
                 expect(entry.claim).toMatchObject({
                     role: expectation.role, statement: expectation.statement, authority: expectation.authority,
-                    applicationCheck: { result: expectation.applicationCheck }
+                    applicationCheck: { result: expectation.applicationCheck, reference: expectation.releaseReference }
                 });
+                // Since Core 0.24.0 a `knownRelease` names the release itself, so a reader sees
+                // which application and version were meant without fetching the reference.
+                const named = entry.claim.applicationCheck?.release;
+                expect(named === null || named === undefined ? undefined : named.name + ' ' + named.version)
+                    .toBe(expectation.release);
                 expect(entry.claim.replay?.findingsMatch).toBe(expectation.findingsMatch);
                 // The signer's own report travels in the chain, so the differences are recomputed here.
                 const stored = entry.report;
@@ -159,6 +167,17 @@ describe.each(['de-DE', 'en'])('Verification report flow, the display (%s)', lan
         expect(row?.textContent).toContain(de ? 'Prüfdienst' : 'Verification service');
         expect(row?.textContent).toContain('Example Open Source Services');
         expect(row?.textContent).toContain(de ? 'veröffentlichten Version' : 'a published release');
+
+        // The release and the reference, as the endorsement carries them. Asserted on the
+        // rendered text because a view that printed the reference as a string showed
+        // "[object Object]" once the field became an object, and every test stayed green.
+        const check = expectationFor('step2-endorsed.vepl').endorsements?.[0];
+        expect(row?.textContent).toContain((check?.release ?? '').replace(' ', ' · '));
+        expect(row?.textContent).toContain(check?.releaseReference.uri);
+        expect(row?.textContent).toContain(check?.releaseReference.digest);
+        expect(row?.textContent).toContain(de ? 'Der Link allein belegt nichts'
+                                              : 'The link alone proves nothing');
+        expect(row?.textContent).not.toContain('[object Object]');
     });
 
     test('shows a signed refusal as a refusal, with the differences of its own report', () => {

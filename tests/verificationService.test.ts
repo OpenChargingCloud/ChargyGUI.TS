@@ -16,16 +16,27 @@ const file = { name: 'signed.alfen', data: Uint8Array.from(data) };
 const key = (n: number): CoseKey => CoseKey.fromPrivateScalar(CoseCurves.P384, new Uint8Array(48).fill(n), { algorithm: CoseAlgorithms.ES384 });
 const serviceKey = key(7), otherKey = key(11), timeKey = key(4);
 const unsigned = { allowUnsigned: true };
-/** Stands in for the signed release manifest the service compares the claimed identity with. */
-const releaseReference = new TextEncoder().encode('{"releases":["ChargyWebApp 1.6.0"]}');
+const bundle = core.applicationArtifact('chargyWebApp-bundle.js', Uint8Array.of(1, 2, 3));
 
 /** The identity the WebApp claims about itself. Never verified by the app or the GUI. */
 const application: core.IApplicationIdentityInput = {
     application: { name: 'ChargyWebApp', version: '1.6.0' }, runtime: { kind: 'browser' },
     components: [{ name: '@open-charging-cloud/chargy-gui', version: '0.8.1' }],
-    artifacts: [core.applicationArtifact('chargyWebApp-bundle.js', Uint8Array.of(1, 2, 3))],
+    artifacts: [bundle],
     origin: 'https://chargy.example'
 };
+
+/**
+ * The release the service finds in its reference, and the published document itself. Core
+ * checks on signing that the release matches the claimed identity, so the two are built from
+ * the same artifact rather than written out twice.
+ */
+const release: core.IApplicationReleaseInput = {
+    name: 'ChargyWebApp', version: '1.6.0', commit: null, artifacts: [bundle]
+};
+const releaseURI = 'https://releases.example.org/chargy-webapp/1.6.0/release.json';
+const releaseDocument = new TextEncoder().encode(
+    JSON.stringify(core.normalizeApplicationRelease(release)));
 /** The service describes itself with its own implementation instead of chargy-core. */
 const serviceIdentity: core.IApplicationIdentityInput = {
     application: { name: 'ChargyVerificationService', version: '0.1.0' }, runtime: { kind: 'node' }
@@ -42,7 +53,7 @@ const deviating: core.IValidationRules = {
 interface ServiceOptions {
     readonly signer?: CoseKey;
     readonly verification?: core.IVerificationReportOptions;
-    /** Store the service's own replayed report beside its endorsement, as Core 0.24.0 does. */
+    /** Store the service's own replayed report beside its endorsement. A refusal must. */
     readonly storeReport?: boolean;
     readonly checkIdentity?: boolean;
 }
@@ -61,7 +72,10 @@ async function serviceReply(submitted: Uint8Array, options: ServiceOptions = {})
     const endorsement = core.createEvidenceEndorsement(submitted, {
         role: 'service', statement: 'replayed', reproduction: replay, application: serviceIdentity,
         authority: 'Example Open Source Services',
-        ...(checkIdentity ? { applicationCheck: { result: 'knownRelease' as const, reference: releaseReference } } : {})
+        ...(checkIdentity
+                ? { applicationCheck: { result: 'knownRelease' as const, release,
+                                        reference: { uri: releaseURI, document: releaseDocument } } }
+                : {})
     }, signer);
     const chain = storeReport
         ? core.appendEvidenceEndorsement(submitted, endorsement, replay.actualReport)
@@ -126,7 +140,9 @@ describe('Verification service flow', () => {
         expect(result.signedBy).toBe(result.fingerprint);
         expect(result.claim).toMatchObject({ role: 'service', statement: 'replayed',
             packageDigest: 'SHA-512:' + review.packageSha512,
-            applicationCheck: { result: 'knownRelease', reference: expect.stringMatching(/^SHA-512:[0-9a-f]+$/u) as string },
+            applicationCheck: { result: 'knownRelease',
+                release:   { name: 'ChargyWebApp', version: '1.6.0', commit: null },
+                reference: { uri: releaseURI, digest: expect.stringMatching(/^SHA-512:[0-9a-f]+$/u) as string } },
             replay: {
                 findingsMatch: true, policyMatches: true, manifestSignature: 'unsigned',
                 archivedPolicyDigest: expect.stringMatching(/^SHA-256:[0-9a-f]{64}$/u) as string,
@@ -174,10 +190,12 @@ describe('Verification service flow', () => {
         // The chain is adopted all the same: it carries the service's statement about these bytes.
         expect(refused.review?.chain?.endorsements).toBe(1);
 
-        // Without the stored report the GUI has nothing to recompute from and says so instead of guessing.
-        const bare = await submitForEndorsement(review, config(s =>
-            serviceReply(s.evidence, { verification: { validationRules: deviating }, storeReport: false })));
-        expect(bare).toMatchObject({ outcome: 'refused', signature: 'verified', report: null, differences: [] });
+        // Since Core 0.24.0 a refusal without its report cannot even be assembled, so the case
+        // the GUI used to excuse - a refusal whose differences cannot be shown - no longer
+        // exists. The service fails while building the answer rather than sending half of one.
+        await expect(submitForEndorsement(review, config(s =>
+            serviceReply(s.evidence, { verification: { validationRules: deviating }, storeReport: false }))))
+            .rejects.toThrow(/replayed report/u);
     });
 
     test('checks the time round of an unsigned package against the configured time services', async () => {
@@ -268,6 +286,13 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(text).toContain('ChargyVerificationService 0.1.0');
         // The identity check is a claim of the service, never a verified property of the package.
         expect(text).toContain(de ? 'nach Angabe des Dienstes' : 'as it claims');
+        // The release it named, the document it consulted, and the caveat that belongs to a
+        // link: the digest is what pins the document, the address on its own pins nothing.
+        expect(text).toContain('ChargyWebApp · 1.6.0');
+        expect(text).toContain(releaseURI);
+        expect(text).toContain(de ? 'Der Link allein belegt nichts' : 'The link alone proves nothing');
+        expect(text).toContain('chargyWebApp-bundle.js');
+        expect(text).not.toContain('[object Object]');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'Erklärung eines Dritten' : 'statement of a third party');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'nie gültiger' : 'never makes the package more valid');
         expect(section(view, 'serviceTimestamp').textContent).toContain(de ? 'keine Zeitdienste konfiguriert' : 'no time services are configured');

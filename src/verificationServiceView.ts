@@ -1,6 +1,8 @@
 import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
 import { fingerprintGroups, type IVerificationServiceConfig, type IVerificationServiceResult,
     type IVerificationSubmission } from './verificationService.js';
+import { applicationCheckFields } from './applicationCheckView.js';
+import { fieldsIn } from './domHelpers.js';
 
 export interface ServiceNoticeOptions extends VerificationTextOptions {
     /** Called when the user confirms the request itself. Without it the notice stays a passive view. */
@@ -32,11 +34,7 @@ export function renderVerificationSubmissionNotice(submission: IVerificationSubm
         'The signature comes from the verification service, not from this application: a page in a browser cannot hold a key that identifies its operator. The service can only replay and sign what it receives, so the whole package leaves this device.',
         'Die Signatur stammt vom Prüfdienst, nicht von dieser Anwendung: Eine Seite im Browser kann keinen Schlüssel halten, der ihren Betreiber ausweist. Der Dienst kann nur nachrechnen und signieren, was er erhält, deshalb verlässt das ganze Paket dieses Gerät.');
 
-    const fields = root.appendChild(doc.createElement('dl'));
-    const field = (label: string, value: string): void => {
-        fields.appendChild(doc.createElement('dt')).textContent = label;
-        fields.appendChild(doc.createElement('dd')).textContent = value;
-    };
+    const field = fieldsIn(root);
     field(t('what', 'What is sent', 'Was gesendet wird'), t('whatValue',
         'The complete verification evidence package: the original charging records, the verification policy, the report and the decision log.',
         'Das vollständige Prüfpaket: die Original-Ladedatensätze, die Prüfrichtlinie, der Bericht und das Entscheidungsprotokoll.') +
@@ -142,11 +140,7 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
             ? t('refusedTitle', 'The verification service signed a refusal', 'Der Prüfdienst hat eine Ablehnung signiert')
             : t('unsignedTitle', 'Report without a service signature', 'Bericht ohne Signatur des Prüfdienstes');
 
-    const fields = root.appendChild(doc.createElement('dl'));
-    const field = (label: string, value: string): void => {
-        fields.appendChild(doc.createElement('dt')).textContent = label;
-        fields.appendChild(doc.createElement('dd')).textContent = value;
-    };
+    const field = fieldsIn(root);
     field(t('operator', 'Operator', 'Betreiber'), operator);
     field(t('expectedKey', 'Pinned service key', 'Hinterlegter Dienstschlüssel'), fingerprintGroups(result.fingerprint));
     if (result.signedBy !== null) field(t('signedBy', 'Signed with', 'Signiert mit'), fingerprintGroups(result.signedBy) +
@@ -183,13 +177,13 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
                 : t('unsigned2', 'Unsigned, the package itself was not authenticated',
                     'Unsigniert, das Paket selbst wurde nicht authentifiziert'));
     }
-    if (claim?.applicationCheck) field(t('applicationCheck', 'Application identity against known releases',
-        'Anwendungsidentität gegen bekannte Veröffentlichungen'),
-        (claim.applicationCheck.result === 'knownRelease'
-            ? t('knownRelease', 'Matches a release the service knows, as it claims',
-                'Stimmt nach Angabe des Dienstes mit einer ihm bekannten Veröffentlichung überein')
-            : t('unknownRelease', 'No release known to the service matches',
-                'Keine dem Dienst bekannte Veröffentlichung passt')) + ' · ' + claim.applicationCheck.reference);
+    if (claim?.applicationCheck)
+        applicationCheckFields(doc, t, field, claim.applicationCheck,
+            claim.applicationCheck.result === 'knownRelease'
+                ? t('knownRelease', 'Matches a release the service knows, as it claims',
+                    'Stimmt nach Angabe des Dienstes mit einer ihm bekannten Veröffentlichung überein')
+                : t('unknownRelease', 'No release known to the service matches',
+                    'Keine dem Dienst bekannte Veröffentlichung passt'));
     if (claim?.authority) field(t('authority', 'Stated authority', 'Angegebene Stelle'), claim.authority);
     if (claim && claim.claimedAt !== null) field(t('claimedAt', 'Claimed signing time', 'Behauptete Signaturzeit'),
         new Date(claim.claimedAt).toISOString() + ' · ' + t('claimedTime', 'claimed, not independent', 'behauptet, nicht unabhängig'));
@@ -203,9 +197,8 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         refusal.appendChild(doc.createElement('p')).textContent = t('refusedNote',
             'The service replayed the package and did not obtain the same findings. Its signature says so and binds its own report, which travelled in the chain. The list below is recomputed from that report here; the list itself is not signed.',
             'Der Dienst hat das Paket nachgerechnet und nicht dieselben Befunde erhalten. Seine Signatur erklärt das und bindet seinen eigenen Bericht, der in der Kette mitgeliefert wurde. Die folgende Liste wird hier aus diesem Bericht neu berechnet; die Liste selbst ist nicht signiert.');
-        if (!result.report) refusal.appendChild(doc.createElement('p')).textContent = t('noStoredReport',
-            'The service did not store its own report, so the differences cannot be shown.',
-            'Der Dienst hat seinen eigenen Bericht nicht beigelegt, die Abweichungen sind daher nicht darstellbar.');
+        // No branch for a missing report: since Core 0.24.0 an answer that refuses without its
+        // report cannot be built and does not open, so such a chain never reaches this view.
         if (result.differences.length) {
             const list = refusal.appendChild(doc.createElement('ol'));
             for (const path of result.differences) list.appendChild(doc.createElement('li')).textContent = path;

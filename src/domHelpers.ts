@@ -327,3 +327,42 @@ export function renderPrettyJSON(container:  HTMLElement,
     );
 
 }
+
+
+/**
+ * How the verification views write their fields into a `<dl>`: a line, or a block for a value
+ * that is a list.
+ *
+ * `block` returns the empty `<dd>` to fill, which matters more than it looks: a list appended
+ * after the `<dl>` instead ends up after every later field, where the lines that follow it
+ * read as part of the list. A refusal showed the release's files directly above the paths it
+ * differed in, with nothing to tell the two apart.
+ */
+export interface FieldWriter {
+    (label: string, value: string): void;
+    block(label: string): HTMLElement;
+}
+
+export function fieldsIn(parent: HTMLElement): FieldWriter {
+
+    const doc    = resolveDocument(parent);
+    const fields = parent.appendChild(doc.createElement("dl"));
+
+    const label = (text: string): void => {
+        fields.appendChild(doc.createElement("dt")).textContent = text;
+    };
+
+    return Object.assign(
+        (text: string, value: string): void => {
+            label(text);
+            fields.appendChild(doc.createElement("dd")).textContent = value;
+        },
+        {
+            block: (text: string): HTMLElement => {
+                label(text);
+                return fields.appendChild(doc.createElement("dd"));
+            }
+        }
+    );
+
+}
