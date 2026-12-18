@@ -7,21 +7,21 @@
         "is why coreBuild is a digest of the installed build rather than its version.",
         "After copying new fixtures, regenerate this file instead of editing it."
     ],
-    "sourceRepository": "ChargyCore.TS",
-    "sourceCommit": "2034b67",
-    "coreVersion": "0.24.1",
-    "coreBuild": "39e9f82d07be2cf2d80f98b2e42b84c3bce2d421e90d05a4b9e10d9c8fa14602",
+    "sourceRepository": "ChargyCore.TS v0.25.0",
+    "sourceCommit": "898f2e5",
+    "coreVersion": "0.25.0",
+    "coreBuild": "34799e29af3ccb9a10f70d705fc976c217c11fc1a4659947280e76622e51701e",
     "files": {
-        "expected.json": "53027bae684bc143e24c517f1484e0d4b101da3441579c3b38f12f20c1c521db",
+        "expected.json": "6e5a594cd0feb81feea38f82ef3b44c8f586d27e4421fe7a300031c411f0bd22",
         "historical.key-policy.json": "c2726c67eac1008c1358347d92ce5ffc21cd279857b6bed147042327d8fde0f9",
         "keys.json": "1a07c6960763d9604dd3a3146d46b2bfe577535a262bbd015b475f0186cc0b10",
         "release-reference.json": "4338cdd52726032e9115e41532d17c4fd9b0730b670e4fbbb9c191fe9910e105",
-        "step1-deviating.vep": "7c48f1d25761f1c7e45831adece86ea7c93cb842754e301446f50df677a3af0e",
-        "step1-export.vep": "f92587ebdcf80cc169ad7e8e71486f966c56eaf8bf828fd38ba7426c830cc8e1",
-        "step1-tampered.vep": "733febf2f8f95de668becfcc41e37deb18f328cdced861d89b124bcef2f3d65b",
-        "step2-endorsed.vepl": "83e1f4663a0fdaf3751cf83bc2bbb41408e135a0fdb9c5089c697810e0e39666",
-        "step2-refused.vepl": "108d7a4ba6fa100ba5a6771fe208744d4d349b5449cc185dd3876abe228700ac",
-        "step2-unknown-service.vepl": "ee8fc171f52e3e0187814f2efea47456f9d4abd72f3948d2a0218dac805cdd32",
-        "step2-wrong-package.vepl": "7dfbdf846b7ae640872b600cc1c41ea7fcbf8679702b0da7bf691ff8d9245e21"
+        "step1-deviating.vep": "6876fdd6c5dd3b8134a52eb335e2966e71bc2bb60fa7804548669f282183e88b",
+        "step1-export.vep": "8990d8c37944e661c3ef2adc698d07eac4df19caa60079b46202e2297b518197",
+        "step1-tampered.vep": "5a8df1446af556cd9676cfe5a0d3f4c1a84a277d0609454491d2986ca3501900",
+        "step2-endorsed.vepl": "49e9d863b566d81d7a07ab748de24ea29048ba3aaa08c403cf2e8f2e281edb75",
+        "step2-refused.vepl": "8fd911f97f2de6e4f40108b3869d686d4827894000bc178269311d316b55937a",
+        "step2-unknown-service.vepl": "bd7bcb9369a4cc10027ad481c079e964d5b3739ddc26f16296749f184437b379",
+        "step2-wrong-package.vepl": "72f0084bfa1cac25865c125eff5289a0502623fa2670ce3f0bcd53a0ed9c661e"
     }
 }

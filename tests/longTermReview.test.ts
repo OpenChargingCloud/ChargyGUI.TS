@@ -70,6 +70,24 @@ describe.each(['de-DE', 'en'])('long-term review (%s)', language => {
         expect(field(view, 'scope').textContent).toContain(de ? 'historische Berechtigung' : 'historical authorization');
     });
 
+    // Since Core 0.25.0 this is what every fresh service answer reads as, for as long as the
+    // round's uncertainty lasts: unproven, not broken. It has to read as a wait, because
+    // evaluating again a moment later settles it.
+    test('shows a round whose uncertainty has not passed as a wait, not as a verdict', () => {
+        const round = assessment.timeRounds[0];
+        if (!round) throw new Error('Missing round');
+        const fresh = renderLongTermReview({ ...assessment, preservation: 'unproven',
+            timeRounds: [{ ...round, reason: 'NOT_YET_SETTLED', status: 'unproven' }] }, doc, { language });
+        const text = field(fresh, 'round').textContent;
+        expect(text).toContain(de ? 'Noch nicht abschließend belegt' : 'Not settled yet');
+        expect(text).toContain(de ? 'Zeitunsicherheit ist noch nicht verstrichen' : 'time uncertainty has not passed');
+        expect(text).not.toContain(de ? 'Schutzlücke' : 'Protection gap');
+        // A stamp that really lies after the evaluation time keeps saying so, and stays broken.
+        expect(field(renderLongTermReview({ ...assessment,
+            timeRounds: [{ ...round, reason: 'FUTURE_TIME', status: 'broken' }] }, doc, { language }), 'round').textContent)
+            .toContain(de ? 'über den Prüfzeitpunkt hinaus' : 'beyond evaluation');
+    });
+
     test('distinguishes supplied, integrity-checked and authority-checked batches', () => {
         const view = renderArchiveCoverage(segment, doc, { language });
         expect(field(view, 'mode').textContent).toContain(de ? 'Nicht geprüft' : 'Unchecked');

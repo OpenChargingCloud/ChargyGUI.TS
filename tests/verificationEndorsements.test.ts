@@ -80,7 +80,36 @@ describe('Verification report with identity, endorsements and timestamps', () =>
         const withRounds = VerificationReview.openPackage(rounds, unsigned);
         expect(withRounds.chain).toEqual({ timestamps: null, endorsements: 3, timeRounds: true });
         expect(withRounds.endorsements(trust).endorsements.map(e => e.coveringTimeRounds)).toEqual([[0], [0], [0]]);
-        expect(() => withRounds.withEndorsement({ role: 'officer', statement: 'acknowledged' }, officer)).toThrow();
+        expect(withRounds.endorsements(trust).endorsements.map(e => e.position)).toEqual([0, 1, 3]);
+    });
+
+    // Until Core 0.25.0 an answered package was closed: endorsing an archive threw, and this test
+    // asserted that. A service answer arrives with its time round, so that left an officer no way
+    // to sign what a service had just confirmed - the one order of events the flow is built on.
+    test('takes an endorsement after a time round, which the next round then covers', async () => {
+        const exported = endorsed.exportFile('vepl');
+        const request  = core.createTimeRoundRequest(exported.data);
+        const rounds   = core.appendTimeRound(exported.data, request,
+                             [core.signTimeRound(request, Date.UTC(2028, 0, 1), 1000, clock)]);
+        const answered = VerificationReview.openPackage(rounds, unsigned);
+
+        const second   = key(11);
+        const replayed = await answered.replay({ trust: unsigned });
+        const signed   = answered.withEndorsement({ role: 'service', statement: 'replayed', reproduction: replayed,
+            application: { application: { name: 'SecondService', version: '2.0.0' }, runtime: { kind: 'node' } },
+            authority: 'A second service' }, second);
+        const seen = signed.endorsements({ endorsers: [...trust.endorsers,
+            { role: 'service' as const, key: second.publicKey() }] }).endorsements;
+
+        expect(signed.chain).toEqual({ timestamps: null, endorsements: 4, timeRounds: true });
+        // One numbering for rounds and endorsements: the round sits at 4, the new signature at 5.
+        expect(seen.map(entry => entry.position)).toEqual([0, 1, 3, 5]);
+        expect(seen.map(entry => entry.signature)).toEqual(['verified', 'verified', 'verified', 'verified']);
+        // Only the rounds *after* an endorsement cover it, so the new one waits for the next round.
+        expect(seen.map(entry => entry.coveringTimeRounds)).toEqual([[0], [0], [0], []]);
+        // A service that does not replay has nothing to sign, and Core says so since 0.25.0.
+        expect(() => answered.withEndorsement({ role: 'service', statement: 'acknowledged' }, second))
+            .toThrow(/a service signs only the statement replayed/u);
     });
 
     test('rejects foreign or copied replays, standalone reports and foreign tokens', async () => {

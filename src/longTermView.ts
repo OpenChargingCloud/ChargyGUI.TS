@@ -47,6 +47,12 @@ const messages: Record<string, readonly [string, string]> = {
     TIME_CONFLICT: ['Time intervals do not overlap', 'Zeitintervalle überschneiden sich nicht'],
     EXCESSIVE_UNCERTAINTY: ['Time uncertainty exceeds the limit', 'Zeitunsicherheit überschreitet den Grenzwert'],
     FUTURE_TIME: ['Time evidence extends beyond evaluation', 'Zeitbeleg reicht über den Prüfzeitpunkt hinaus'],
+    // Core 0.25.0 tells a round whose uncertainty merely reaches past the evaluation time from a
+    // stamp that really lies after it: the first is unproven and says so, the second stays broken.
+    // A round reads this way for about as long as its uncertainty lasts, so the wording is a wait
+    // rather than a verdict - and nothing here has to explain a fresh answer away any more.
+    NOT_YET_SETTLED: ['Not settled yet: the time uncertainty has not passed',
+        'Noch nicht abschließend belegt: Die Zeitunsicherheit ist noch nicht verstrichen'],
     ROUND_ORDER: ['Time rounds overlap or are out of order', 'Zeitrunden überlappen sich oder sind falsch geordnet'],
     PROTECTION_GAP: ['Protection gap before renewal or evaluation', 'Schutzlücke vor Erneuerung oder Prüfung'],
     INCOMPLETE_HISTORY: ['Incomplete time authority history', 'Historie der Zeitstellen unvollständig'],

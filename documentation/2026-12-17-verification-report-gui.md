@@ -89,6 +89,30 @@ The tests take the implementation version from `verificationSoftware` rather tha
 out: these packages are built with whatever Core is installed, and a hard-coded version turns
 every Core release into a handful of failures that say nothing.
 
+Since Core 0.25.0 three things it used to do itself are Core's:
+
+- **`chainExtends`** answers whether a service's answer kept everything that was sent. The
+  comparison `verificationService.ts` made, by endorsement position and signing key plus the
+  serial digests of the time request, could not see past a time round - which hides exactly
+  those serial entries - and a service answer always arrives with its round.
+- **An answered package stays open.** Endorsing an archive used to throw, and a test asserted
+  it; now an officer or a second service signs after the round, the next round covers that
+  signature, and `position` counts on across rounds and endorsements (0, 1, 3, 5 for a chain of
+  two endorsements, a timestamp, a round and one signature after it). The workaround is gone.
+- **`NOT_YET_SETTLED`** replaces `broken / FUTURE_TIME` for a round whose uncertainty merely
+  reaches past the evaluation time, which is how every fresh answer reads for a few
+  milliseconds. It is shown as a wait, not a verdict; a stamp that really lies in the future
+  stays `FUTURE_TIME` and stays broken.
+
+A `service` endorsement with `acknowledged` no longer exists: Core rejects it, since a service
+that does not replay has nothing to sign. The views need nothing for it - a service answer
+without a replay cannot arrive - and `outcomeOf` says so where it reads the replay.
+
+`ChargyCore.NET` may name itself in `software.name` and in a package identity. The views print
+`report.software` and the identity's components as they come, so they need no change; what
+would have broken is a test that writes a version out, which is why they read
+`verificationSoftware` instead.
+
 `tests/fixtureProvenance.test.ts` guards the copy itself. `SOURCE.json` beside the fixtures
 records the source commit, the digest of every copied file and `coreBuild`, a digest over
 every file of the installed `dist`; the test compares all of it with what is installed and

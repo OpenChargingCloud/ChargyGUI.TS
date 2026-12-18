@@ -305,6 +305,26 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(section(view, 'serviceTimestamp').textContent).toContain(de ? 'keine Zeitdienste konfiguriert' : 'no time services are configured');
     });
 
+    // Every service answer is seconds old, so since Core 0.25.0 its round reads unproven /
+    // NOT_YET_SETTLED for as long as its uncertainty lasts. A bare "unproven" over a sound
+    // answer is the wrong thing to leave a reader with.
+    test('explains a round whose uncertainty has not passed instead of leaving "unproven"', async () => {
+        const result = await submitForEndorsement(review, config(s => serviceReply(s.evidence), { timeServices }));
+        const time = result.time;
+        if (!time) throw new Error('Expected a time assessment');
+        const round = time.timeRounds[0];
+        if (!round) throw new Error('Expected a time round');
+        const fresh = renderVerificationServiceResult({ ...result, time: { ...time, preservation: 'unproven',
+            timeRounds: [{ ...round, reason: 'NOT_YET_SETTLED', status: 'unproven' }] } },
+            'GraphDefined GmbH', doc, { language });
+        const stamp = section(fresh, 'serviceTimestamp').textContent;
+        expect(stamp).toContain(de ? 'Noch nicht abschließend belegt' : 'Not settled yet');
+        expect(stamp).toContain(de ? 'kein Urteil' : 'not a verdict');
+        // A settled answer says none of that.
+        expect(section(renderVerificationServiceResult(result, 'GraphDefined GmbH', doc, { language }), 'serviceTimestamp')
+            .textContent).not.toContain(de ? 'Noch nicht abschließend' : 'Not settled yet');
+    });
+
     test('labels a signed refusal as a refusal, never as a confirmation', async () => {
         const refused = await submitForEndorsement(review,
             config(s => serviceReply(s.evidence, { verification: { validationRules: deviating } })));

@@ -130,32 +130,6 @@ export function verificationSubmission(review: VerificationReview): IVerificatio
     };
 }
 
-/** Digests of the chain entries, in order. Empty for a bare package, null for a chain in time rounds. */
-function chainDigests(review: VerificationReview): readonly string[] | null {
-    if (!review.hasChain) return [];
-    try { return review.timeRequest('SHA-512').previousDigests; } catch { return null; }
-}
-
-/** Every endorsement in the chain as its position and signing key. Readable through time rounds too. */
-function chainEndorsements(review: VerificationReview): readonly string[] {
-    if (!review.hasChain) return [];
-    return review.endorsements({ endorsers: [] }).endorsements
-        .map(entry => String(entry.position) + ':' + entry.keyId);
-}
-
-/**
- * A service may append to what it received, never drop from it. Every endorsement that was sent has
- * to sit at the same position afterwards, signed by the same key; a dropped timestamp before it
- * shifts those positions. Serial entries are compared by digest as well, which a time round hides.
- */
-function keepsEntries(sent: VerificationReview, returned: VerificationReview): boolean {
-    const signatures = chainEndorsements(returned);
-    if (!chainEndorsements(sent).every((entry, index) => signatures[index] === entry)) return false;
-    const before = chainDigests(sent), after = chainDigests(returned);
-    if (before === null || after === null) return true;
-    return before.every((digest, index) => after[index] === digest);
-}
-
 function emptyResult(outcome: IVerificationServiceResult['outcome'], fingerprint: string,
                      reason: string | null): IVerificationServiceResult {
     return { outcome, review: null, signature: 'missing', fingerprint, signedBy: null, claim: null, report: null,
@@ -166,9 +140,23 @@ function emptyResult(outcome: IVerificationServiceResult['outcome'], fingerprint
  * A refusal is signed too, so the answer itself says whether it confirms: only matching findings are
  * a confirmation. An endorsement without a replay states that the service did not replay at all.
  */
+/**
+ * Since Core 0.25.0 a `service` endorsement always carries a replay: Core rejects the statement
+ * `acknowledged` for that role, because a service that does not replay has nothing to sign. So
+ * `replay` is missing here only for an endorsement of some other role, and a refusal is what is
+ * left: a service that replayed and did not obtain the same findings.
+ */
 function outcomeOf(endorsement: ReviewEndorsement | undefined): IVerificationServiceResult['outcome'] {
     if (!endorsement) return 'failed';
     return endorsement.claim.replay?.findingsMatch === true ? 'endorsed' : 'refused';
+}
+
+/**
+ * The archive as it was sent: the export is deterministic, so this is byte for byte what
+ * prepareSubmission handed over for this review.
+ */
+function submittedArchive(review: VerificationReview): Uint8Array {
+    return review.exportFile(review.hasChain ? 'vepl' : 'vep').data;
 }
 
 /**
@@ -186,10 +174,19 @@ export async function assessServiceEndorsement(review: VerificationReview, retur
     } catch (error) {
         return { ...base, reason: error instanceof Error ? error.message : String(error) };
     }
-    // A service must not answer with a chain that has lost entries that were sent with the package.
-    // Every entry contributes one digest to the next time request, in order, so the chain that was
-    // sent has to be a prefix of the chain that came back.
-    if (!keepsEntries(review, adopted))
+    // A service may append to what it received, never drop from or reorder it. Since Core 0.25.0
+    // that is Core's own question: chainExtends compares the original package, every timestamp,
+    // endorsement, stored report and time round at its position. The comparison this file did
+    // itself, by endorsement position and signing key plus the serial digests, could not see
+    // past a time round, which hides the serial entries.
+    let keptEverything: boolean;
+    try {
+        keptEverything = core.chainExtends(submittedArchive(review), returned);
+    } catch (error) {
+        // A structurally impossible answer, e.g. a chain around other bytes.
+        return { ...base, reason: error instanceof Error ? error.message : String(error) };
+    }
+    if (!keptEverything)
         return { ...base, reason: 'The returned chain dropped signatures that were sent with the package' };
     const assessment = adopted.endorsements({ endorsers: [{ role: 'service', key: config.serviceKey }] });
     // The last `service` endorsement is the answer to this request; earlier ones belong to earlier rounds.

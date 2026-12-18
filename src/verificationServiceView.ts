@@ -225,6 +225,14 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         const status = times.appendChild(doc.createElement('p'));
         status.setAttribute('data-preservation', time.preservation);
         status.textContent = t('preservation', 'Time evidence', 'Zeitnachweis') + ': ' + time.preservation;
+        // A service signs and has its round stamped in the same breath, so the round that comes
+        // back is seconds old and its uncertainty still reaches past this moment. Core 0.25.0
+        // calls that unproven / NOT_YET_SETTLED instead of broken, and without this sentence the
+        // reader would be left with the bare word "unproven" over an answer that is fine.
+        if (time.timeRounds.some(round => round.reason === 'NOT_YET_SETTLED'))
+            times.appendChild(doc.createElement('p')).textContent = t('notSettled',
+                'Not settled yet: the time uncertainty of this round has not passed. That is not a verdict on the evidence - check again in a moment.',
+                'Noch nicht abschließend belegt: Die Zeitunsicherheit dieser Runde ist noch nicht verstrichen. Das ist kein Urteil über den Nachweis - prüfen Sie gleich noch einmal.');
         const holders = time.timeRounds.flatMap(round => round.holders);
         if (holders.length) times.appendChild(doc.createElement('p')).textContent =
             t('holders', 'Attested by', 'Bestätigt von') + ': ' + holders.join(', ');
