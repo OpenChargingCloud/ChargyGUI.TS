@@ -1,4 +1,4 @@
-import { verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
 import { fingerprintGroups, type IVerificationServiceConfig, type IVerificationServiceResult,
     type IVerificationSubmission } from './verificationService.js';
 
@@ -46,7 +46,7 @@ export function renderVerificationSubmissionNotice(submission: IVerificationSubm
     field(t('size', 'Size', 'Größe'), String(submission.bytes) + ' B · ' +
         String(submission.inputs.length) + ' ' + t('files', 'original files', 'Originaldateien') + ' · ' +
         String(submission.sessions) + ' ' + t('sessions', 'charging sessions', 'Ladevorgänge'));
-    field(t('package', 'Package', 'Paket') + ' SHA-512', submission.packageSha512);
+    field(t('package', 'Package', 'Paket'), namedDigest('SHA-512', submission.packageSha512));
     field(t('operator', 'To whom', 'An wen'), config.operator);
     if (config.endpoint) field(t('endpoint', 'Endpoint', 'Endpunkt'), config.endpoint);
     field(t('purpose', 'For what purpose', 'Zu welchem Zweck'), config.purpose);
@@ -68,7 +68,7 @@ export function renderVerificationSubmissionNotice(submission: IVerificationSubm
     for (const input of submission.inputs) {
         const row = rows.appendChild(doc.createElement('li'));
         row.textContent = [input.name, input.mediaType, String(input.bytes) + ' B'].filter(Boolean).join(' · ');
-        row.appendChild(doc.createElement('code')).textContent = ' SHA-256 ' + input.sha256;
+        row.appendChild(doc.createElement('code')).textContent = ' ' + namedDigest('SHA-256', input.sha256);
     }
 
     const identity = submission.application;

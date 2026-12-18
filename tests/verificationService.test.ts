@@ -238,6 +238,10 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         // D6 also has to say what comes back, now that a refusal is signed as well.
         expect(text).toContain(de ? 'signierte Ablehnung' : 'signed refusal');
         expect(text).toContain(fingerprintGroups(fingerprint));
+        // The algorithm travels with the digest, here as in an endorsement.
+        expect(text).toContain('SHA-512:' + submission.packageSha512);
+        for (const label of Array.from(notice.getElementsByTagName('dt')))
+            expect(label.textContent).not.toMatch(/SHA-\d/u);
         expect(text).toContain('signed.alfen');
         expect(section(notice, 'submissionIdentity').textContent).toContain(de ? 'Nichts davon ist geprüft' : 'Nothing here is verified');
         expect(section(notice, 'submissionIdentity').textContent).toContain('https://chargy.example');

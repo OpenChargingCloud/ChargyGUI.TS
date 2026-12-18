@@ -37,6 +37,12 @@ versions and are always listed first below.
     `actualReportDigest`, `archivedPolicyDigest`), the new `applicationCheck`
     against known releases, and `reproduced`, `reportMatches`,
     `findingsMatch`, `policyMatches` and `manifestSignature` per endorsement.
+  - Every digest a view shows now carries its algorithm in the value, as an
+    endorsement writes it: `SHA-256:…`, `SHA-512:…`. The label says what was
+    hashed and no longer with what, so a new algorithm needs no new wording.
+    This also covers the digests Core still keeps as bare hex, such as
+    `reportSha256`, `policySha256`, the archived policy and the digest of every
+    input and delivered file. New helper `namedDigest`.
   - An endorsement whose findings differ is shown as a refusal of its signer,
     with the differing report paths recomputed from the signer's own report
     stored in the chain (`VerificationReview.differencesFrom`).

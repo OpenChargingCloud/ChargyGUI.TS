@@ -129,6 +129,24 @@ describe('Verification report flow, step 2: the answer of the service', () => {
 describe.each(['de-DE', 'en'])('Verification report flow, the display (%s)', language => {
     const de = language === 'de-DE';
 
+    test('names the algorithm in the digest, never in the label', () => {
+        const review = VerificationReview.openPackage(bytesOf('step1-export.vep'), unsigned);
+        const root = renderVerificationReview(review, doc, { language, endorsementTrust: () => trust });
+
+        // The label says what was hashed, the value says with what. A new algorithm needs no new label.
+        for (const label of Array.from(root.getElementsByTagName('dt')))
+            expect(label.textContent).not.toMatch(/SHA-\d/u);
+
+        const shown = root.textContent;
+        expect(shown).toContain('SHA-256:' + review.decisionLog.reportSha256);
+        expect(shown).toContain('SHA-256:' + review.report.policySha256);
+        expect(shown).toContain('SHA-256:' + (review.archivePolicySha256 ?? 'missing'));
+        for (const input of review.report.inputs)
+            expect(shown).toContain('SHA-256:' + input.sha256);
+        for (const artifact of review.application?.artifacts ?? [])
+            expect(shown).toContain('SHA-256:' + artifact.sha256);
+    });
+
     test('shows a confirmation as a confirmation', () => {
         const review = VerificationReview.openPackage(bytesOf('step2-endorsed.vepl'), unsigned);
         const root = renderVerificationReview(review, doc, { language, endorsementTrust: () => trust });

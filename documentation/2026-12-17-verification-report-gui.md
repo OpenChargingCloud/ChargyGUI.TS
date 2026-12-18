@@ -159,7 +159,10 @@ to say the same thing.
   The GUI labels it as the archived policy; the wording in Core should say which.
   **Settled in 0.24.0:** the field is called `archivedPolicyDigest`, it names its algorithm,
   and the documentation says explicitly that it is not the report's `policySha256`. The GUI
-  prints the value with the prefix Core wrote.
+  prints the value with the prefix Core wrote. Since 18 December it writes *every* digest
+  that way, the ones Core still keeps as bare hex included: the algorithm belongs to the
+  value, never to the label, so the two policy digests can no longer be told apart only by
+  a label a translation might change.
 - **G5. No preview of an endorsement payload.** See assumption 5. A
   `previewEvidenceEndorsement(evidence, input)` in Core would let an officer see what is
   signed without the GUI reconstructing it.

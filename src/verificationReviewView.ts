@@ -3,7 +3,7 @@ import { renderSessionVerificationView } from './sessionVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
 import { measurementTraces, type MeasurementTrace } from './measurementTrace.js';
 import type { IEVRenderOptions } from './evLocalization.js';
-import { verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
 import {
     supportsVerificationEndorsements,
     type ReviewDecisionLog, type ReviewEndorsementDraft, type ReviewEndorsementKey,
@@ -80,15 +80,15 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     if (report.createdAt) item(t('created', 'Created', 'Erstellt'), report.createdAt);
     item('Import', report.importStatus);
     item(t('rejected', 'Rejected inputs', 'Abgewiesene Eingaben'), String(report.invalidDataSetCount));
-    item(heading + ' SHA-256', decisionLog.reportSha256);
-    item(t('policy', 'Report policy', 'Berichtsrichtlinie') + ' SHA-256', report.policySha256);
+    item(heading, namedDigest('SHA-256', decisionLog.reportSha256));
+    item(t('policy', 'Report policy', 'Berichtsrichtlinie'), namedDigest('SHA-256', report.policySha256));
     const signature = (state: VerificationReview['manifestSignature']): string =>
         state === 'verified' ? t('verified', 'Verified', 'Geprüft') : t('unsigned', 'Unsigned', 'Unsigniert');
     if (review.hasPackage) {
         item(t('manifestSignature', 'Manifest signature', 'Manifestsignatur'), signature(review.manifestSignature));
         item(t('reportSignature', 'Report signature', 'Berichtssignatur'), signature(review.reportSignature));
         if (review.archivePolicySha256)
-            item(t('archivePolicy', 'Archived policy', 'Archivierte Richtlinie') + ' SHA-256', review.archivePolicySha256);
+            item(t('archivePolicy', 'Archived policy', 'Archivierte Richtlinie'), namedDigest('SHA-256', review.archivePolicySha256));
     } else {
         item(t('source', 'Source', 'Quelle'), t('standalone', 'Standalone report, authenticity unchecked',
             'Einzelbericht, Herkunft ungeprüft'));
@@ -100,7 +100,7 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     for (const input of report.inputs) {
         const line = files.appendChild(doc.createElement('li'));
         line.textContent = [input.name, input.mediaType, String(input.bytes) + ' B'].filter(Boolean).join(' · ');
-        line.appendChild(doc.createElement('code')).textContent = ' SHA-256 ' + input.sha256;
+        line.appendChild(doc.createElement('code')).textContent = ' ' + namedDigest('SHA-256', input.sha256);
     }
 
     function section(name: string, title: string): HTMLElement {
@@ -141,7 +141,7 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
                 for (const artifact of identity.artifacts) {
                     const row = rows.appendChild(doc.createElement('li'));
                     row.textContent = artifact.path + ' · ' + String(artifact.bytes) + ' B';
-                    row.appendChild(doc.createElement('code')).textContent = ' SHA-256 ' + artifact.sha256;
+                    row.appendChild(doc.createElement('code')).textContent = ' ' + namedDigest('SHA-256', artifact.sha256);
                 }
             }
         }

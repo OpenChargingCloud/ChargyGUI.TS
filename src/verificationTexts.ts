@@ -23,3 +23,13 @@ export function verificationTexts(namespace: string, options: VerificationTextOp
         }
     };
 }
+
+/**
+ * Writes a digest the way an endorsement does: the algorithm belongs to the value, not to the
+ * label, so a reader never has to find out elsewhere what was hashed with what, and a new
+ * algorithm needs no new wording. Core already prefixes the digests it mints; the older fields
+ * of a report and a manifest carry bare hex, and this puts them in the same form.
+ */
+export function namedDigest(algorithm: 'SHA-256' | 'SHA-384' | 'SHA-512', value: string): string {
+    return value.includes(':') ? value : algorithm + ':' + value;
+}
