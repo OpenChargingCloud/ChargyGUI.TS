@@ -101,6 +101,11 @@ versions and are always listed first below.
 - `LongTermReviewOptions` and `LongTermAssessment` are unions of v3 and v4, so
   `reviewLongTermArchive` also assesses a package without a manifest signature.
   A caller that reads `assessment.manifest` has to handle `null`.
+- Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1
+  (development only; Vite 8.4.4 accepts `~1.5.0`, so one copy remains).
+  `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
+  `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
+  nothing in this dependency tree calls.
 
 
 ## [0.8.1] - 2026-12-15
