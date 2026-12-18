@@ -12,11 +12,24 @@ if (!existsSync(entry))
 
 const trustEntry = path.join(rootDir, "dist", "trustStore.js");
 const virtualTrust = "\0trust-store-test";
+// Every chunk besides the entries, by file name. Rolldown splits a bundle whose
+// dependencies load code lazily (ChargyCore's PDF support), and the entry then imports
+// shared chunks such as `./dist-….js`, so all of them have to be served.
+const chunks = new Map();
 async function bundleModule(input, plugins = []) {
     const bundle = await rolldown({ input, platform: "browser", cwd: rootDir, plugins });
-    const { output: [chunk] } = await bundle.generate({ format: "esm" });
+    const { output } = await bundle.generate({ format: "esm" });
     await bundle.close();
-    return chunk.code;
+    let entryCode;
+    for (const file of output) {
+        if (file.type !== "chunk") continue;
+        if (file.isEntry) { entryCode = file.code; continue; }
+        const known = chunks.get(file.fileName);
+        assert.ok(known === undefined || known === file.code, `Two bundles emit different ${file.fileName}`);
+        chunks.set(file.fileName, file.code);
+    }
+    assert.ok(entryCode !== undefined, `No entry chunk for ${input}`);
+    return entryCode;
 }
 const module = { code: await bundleModule(entry) };
 const archiveModule = await bundleModule(path.join(rootDir, "dist", "evidenceArchiveStore.js"));
@@ -34,13 +47,17 @@ try {
     const page = await browser.newPage();
     const pageErrors = [];
     page.on("pageerror", error => pageErrors.push(error.message));
-    await page.route("https://archive.test/**", route => route.request().url().endsWith("/binary.js")
-        ? route.fulfill({ contentType: "text/javascript", body: archiveModule })
-        : route.request().url().endsWith("/trust.js")
-        ? route.fulfill({ contentType: "text/javascript", body: trustModule })
-        : route.request().url().endsWith(".js")
-        ? route.fulfill({ contentType: "text/javascript", body: module.code })
-        : route.fulfill({ contentType: "text/html", body: "<title>Archive test</title>" }));
+    await page.route("https://archive.test/**", route => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        const body = name === "binary.js" ? archiveModule
+            : name === "trust.js" ? trustModule
+            : chunks.has(name) ? chunks.get(name)
+            : name.endsWith(".js") ? module.code
+            : null;
+        return body === null
+            ? route.fulfill({ contentType: "text/html", body: "<title>Archive test</title>" })
+            : route.fulfill({ contentType: "text/javascript", body });
+    });
     await page.goto("https://archive.test/");
     const binary = await page.evaluate(async () => {
         const { EvidenceArchiveStore, evidenceArchiveDatabaseName } = await import("/binary.js");

@@ -18,7 +18,10 @@ type Upstream = [
     gui.ISessionVerificationDimensions, gui.IMetrologicalBalance,
     gui.IEvidencePackageOptions, gui.IEvidencePackageTrust, gui.EvidenceReplayOptions,
     gui.IVerificationReport, gui.IVerificationDecisionLog, gui.IEvidenceReproduction,
-    gui.LongTermVerificationOptionsV3, gui.ILongTermVerificationReportV3,
+    // The long-term review takes and returns both Core report generations (v3 with,
+    // v4 also without a manifest signature).
+    gui.LongTermVerificationOptionsV3 | gui.LongTermVerificationOptionsV4,
+    gui.ILongTermVerificationReportV3 | gui.ILongTermVerificationReportV4,
     Parameters<typeof poi.verifyCheckpointEvidenceChain>, poi.VerifiedEvidenceChain,
     Parameters<typeof poi.verifyArchiveSegment>, poi.VerifiedArchiveSegment, poi.ArchiveVerificationCoverage,
     Parameters<typeof poi.verifyTrustedArchiveSegment>, poi.TrustedArchiveSegment, poi.CheckpointPolicyResult,

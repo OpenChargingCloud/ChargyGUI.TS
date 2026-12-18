@@ -107,6 +107,25 @@ versions and are always listed first below.
   `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
   nothing in this dependency tree calls.
 
+### Fixed
+
+- The packed consumer contract ([`scripts/consumer-contracts.mts`](scripts/consumer-contracts.mts))
+  expects the long-term options and report as the union of Core's v3 and v4, as
+  `LongTermReviewOptions` and `LongTermAssessment` now are. Before, it still
+  required v3 alone and failed every `verify` leg in CI. Development only.
+- The Chromium archive test ([`scripts/test-archive.mjs`](scripts/test-archive.mjs))
+  serves every chunk of a bundle, not only the entry. Since ChargyCore's PDF
+  support is loaded lazily, `dist/evidenceArchiveStore.js` bundles into several
+  chunks; the test answered the request for a shared chunk with the entry's own
+  code, and the import failed with a missing export. The package itself was not
+  affected. Development only.
+- The pinned integration builds ChargyCore.TS v0.25.0 (`898f2e54`) instead of
+  0.23.0 (`644cd348`), in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
+  and locally ([`scripts/test-core-poi.mjs`](scripts/test-core-poi.mjs)). The old pin
+  could not satisfy `^0.25.0`. Locally the sibling checkout must be installed at
+  exactly the pinned commits; a checkout ahead of them fails the toolchain check.
+  Development only.
+
 
 ## [0.8.1] - 2026-12-15
 
