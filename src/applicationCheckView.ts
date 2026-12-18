@@ -1,3 +1,4 @@
+import { applicationBuildDigest } from '@open-charging-cloud/chargy-core';
 import { namedDigest } from './verificationTexts.js';
 import type { FieldWriter } from './domHelpers.js';
 import type { ReviewApplicationCheck } from './verificationEvidence.js';
@@ -39,6 +40,12 @@ export function applicationCheckFields(doc:         Document,
           check.reference.uri + ' · ' + check.reference.digest + ' · ' +
           t('referencePins', 'The link alone proves nothing; the digest pins the document.',
             'Der Link allein belegt nichts; der Digest legt das Dokument fest.'));
+
+    // The same one value over the release's files as the identity section shows over the
+    // package's, so the two can be compared without reading both lists.
+    const buildDigest = release ? applicationBuildDigest(release.artifacts) : null;
+    if (buildDigest) field(t('releaseBuildDigest', 'Digest of that release\'s files',
+                             'Digest der Dateien dieser Veröffentlichung'), buildDigest);
 
     if (release && release.artifacts.length) {
         const files = field.block(t('releaseArtifacts', 'Files of that release',

@@ -1,3 +1,4 @@
+import { applicationBuildDigest } from '@open-charging-cloud/chargy-core';
 import { clearElement, fieldsIn } from './domHelpers.js';
 import { renderSessionVerificationView } from './sessionVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
@@ -127,6 +128,12 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             for (const component of identity.components) field(component.name, component.version);
             field(t('runtime', 'Runtime', 'Laufzeitumgebung'), [identity.runtime.kind, identity.runtime.description].filter(Boolean).join(' · '));
             if (identity.origin) field(t('origin', 'Origin', 'Herkunft'), identity.origin);
+            // One value for all delivered files, so an identity and a published release can be
+            // compared without reading two lists side by side. Equal values say the two lists
+            // name the same files - not that those files ran, which nothing here can say.
+            const buildDigest = applicationBuildDigest(identity.artifacts);
+            if (buildDigest) field(t('buildDigest', 'Digest of the delivered files',
+                                     'Digest der ausgelieferten Dateien'), buildDigest);
             if (identity.artifacts.length) {
                 const files = software.appendChild(doc.createElement('details'));
                 files.appendChild(doc.createElement('summary')).textContent =

@@ -16,6 +16,8 @@ const file = { name: 'signed.alfen', data: Uint8Array.from(data) };
 const key = (n: number): CoseKey => CoseKey.fromPrivateScalar(CoseCurves.P384, new Uint8Array(48).fill(n), { algorithm: CoseAlgorithms.ES384 });
 const serviceKey = key(7), otherKey = key(11), timeKey = key(4);
 const unsigned = { allowUnsigned: true };
+/** The implementation that builds and replays here, from Core rather than written out. */
+const software = core.verificationSoftware.name + ' ' + core.verificationSoftware.version;
 const bundle = core.applicationArtifact('chargyWebApp-bundle.js', Uint8Array.of(1, 2, 3));
 
 /** The identity the WebApp claims about itself. Never verified by the app or the GUI. */
@@ -147,7 +149,7 @@ describe('Verification service flow', () => {
                 findingsMatch: true, policyMatches: true, manifestSignature: 'unsigned',
                 archivedPolicyDigest: expect.stringMatching(/^SHA-256:[0-9a-f]{64}$/u) as string,
                 originalReportDigest: expect.stringMatching(/^SHA-256:[0-9a-f]{64}$/u) as string,
-                implementation: { name: '@open-charging-cloud/chargy-core', version: '0.24.0' },
+                implementation: core.verificationSoftware,
                 application: { application: { name: 'ChargyVerificationService' } } } });
         // A confirmation stores the service's report too; its findings simply do not differ.
         expect(result.report).not.toBeNull();
@@ -282,7 +284,7 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(text).toContain(de ? 'Vom Prüfdienst signiert' : 'Signed by the verification service');
         expect(text).toContain(fingerprintGroups(result.fingerprint));
         expect(text).toContain(de ? 'der hinterlegte Schlüssel' : 'the pinned key');
-        expect(text).toContain('@open-charging-cloud/chargy-core 0.24.0');
+        expect(text).toContain(software);
         expect(text).toContain('ChargyVerificationService 0.1.0');
         // The identity check is a claim of the service, never a verified property of the package.
         expect(text).toContain(de ? 'nach Angabe des Dienstes' : 'as it claims');
@@ -292,6 +294,11 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(text).toContain(releaseURI);
         expect(text).toContain(de ? 'Der Link allein belegt nichts' : 'The link alone proves nothing');
         expect(text).toContain('chargyWebApp-bundle.js');
+        // The release lists the same file as the identity, so both pin the build with the
+        // same value - which is what makes a comparison by one value worth anything.
+        expect(text).toContain(core.applicationBuildDigest(release.artifacts ?? []));
+        expect(core.applicationBuildDigest(release.artifacts ?? []))
+            .toBe(core.applicationBuildDigest(application.artifacts ?? []));
         expect(text).not.toContain('[object Object]');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'Erklärung eines Dritten' : 'statement of a third party');
         expect(section(view, 'serviceLimits').textContent).toContain(de ? 'nie gültiger' : 'never makes the package more valid');

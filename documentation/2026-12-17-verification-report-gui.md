@@ -76,6 +76,14 @@ not open, and the four answers of a service - confirmed, refused, signed with an
 key, and wrapped around another package. What the GUI shows for each file is asserted
 against Core's own expectations, including the v4 time assessment of an unsigned chain.
 
+Since Core 0.24.1 the identity section and the application check each show
+`applicationBuildDigest`, one value over all delivered files, so a reader can compare a
+package's identity with a release by one value instead of two lists; for a confirmed package
+the two print the same value, and the flow test compares it with Core's own `buildDigest`.
+The tests take the implementation version from `verificationSoftware` rather than writing it
+out: these packages are built with whatever Core is installed, and a hard-coded version turns
+every Core release into a handful of failures that say nothing.
+
 `tests/fixtureProvenance.test.ts` guards the copy itself. `SOURCE.json` beside the fixtures
 records the source commit, the digest of every copied file and `coreBuild`, a digest over
 every file of the installed `dist`; the test compares all of it with what is installed and

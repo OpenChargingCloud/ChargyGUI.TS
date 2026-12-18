@@ -25,6 +25,8 @@ interface Expectation {
     readonly createdAt?: string;
     readonly software?: { readonly name: string; readonly version: string };
     readonly application?: { readonly name: string; readonly version: string; readonly commit: string | null };
+    /** Core's own value over the identity's delivered files, `ALGORITHM:hex`. */
+    readonly buildDigest?: string;
     readonly replay?: { readonly findingsMatch: boolean; readonly policyMatches: boolean; readonly differences: readonly string[] };
     readonly endorsements?: readonly {
         readonly role: string; readonly signature: string; readonly statement: string; readonly authority: string;
@@ -69,6 +71,10 @@ describe('Verification report flow, step 1: export and reload', () => {
         expect(review.report.createdAt).toBe(want.createdAt);
         expect(review.report.software).toEqual(want.software);
         expect(review.application?.application).toMatchObject(want.application ?? {});
+
+        // One value over all delivered files, computed here and compared with Core's own, so
+        // this GUI and another implementation can be shown to pin a build identically.
+        expect(core.applicationBuildDigest(review.application?.artifacts ?? [])).toBe(want.buildDigest);
 
         const replay = await review.replay({ trust: unsigned, verification });
         expect(replay.findingsMatch).toBe(want.replay?.findingsMatch);
@@ -146,6 +152,7 @@ describe.each(['de-DE', 'en'])('Verification report flow, the display (%s)', lan
             expect(label.textContent).not.toMatch(/SHA-\d/u);
 
         const shown = root.textContent;
+        expect(shown).toContain(expectationFor('step1-export.vep').buildDigest);
         expect(shown).toContain('SHA-256:' + review.decisionLog.reportSha256);
         expect(shown).toContain('SHA-256:' + review.report.policySha256);
         expect(shown).toContain('SHA-256:' + (review.archivePolicySha256 ?? 'missing'));

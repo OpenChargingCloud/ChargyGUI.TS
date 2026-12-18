@@ -7,6 +7,12 @@ import { supportsVerificationEndorsements, VerificationReview } from '../src/ver
 import { renderEndorsementPreview, renderVerificationReview } from '../src/verificationReviewView.js';
 
 const doc = new DOMImplementation().createHTMLDocument('Review') as unknown as Document;
+/**
+ * The implementation these packages are built and replayed with. Taken from Core instead of
+ * written out: the version follows whatever is installed, and a hard-coded one turns every
+ * Core release into a handful of failures that say nothing.
+ */
+const coreSoftware = core.verificationSoftware.name + ' ' + core.verificationSoftware.version;
 const data = readFileSync(new URL('./fixtures/signed-negative-scale.alfen', import.meta.url));
 const file = { name: 'signed.alfen', data: Uint8Array.from(data) };
 const key = (n: number): CoseKey => CoseKey.fromPrivateScalar(CoseCurves.P384, new Uint8Array(48).fill(n), { algorithm: CoseAlgorithms.ES384 });
@@ -54,7 +60,7 @@ describe('Verification report with identity, endorsements and timestamps', () =>
         expect(endorsed.endorsements(trust).endorsements).toMatchObject([
             { signature: 'verified', coveringTimestamps: [0], claim: { role: 'application', statement: 'replayed',
                 replay: { reproduced: true, findingsMatch: true, manifestSignature: 'unsigned',
-                    implementation: { name: '@open-charging-cloud/chargy-core', version: '0.24.0' },
+                    implementation: core.verificationSoftware,
                     application: { application: { name: 'ChargyWebApp' } } } } },
             { signature: 'verified', coveringTimestamps: [0], claim: { role: 'service', statement: 'replayed',
                 authority: 'GraphDefined GmbH',
@@ -131,7 +137,7 @@ describe('Signing preview (package 9)', () => {
         expect(replayed.getAttribute('data-statement')).toBe('replayed');
         expect(replayed.textContent).toContain(review.packageSha512);
         expect(replayed.textContent).toContain('Smartcard of the officer on duty');
-        expect(replayed.textContent).toContain('@open-charging-cloud/chargy-core 0.24.0');
+        expect(replayed.textContent).toContain(coreSoftware);
         expect(replayed.textContent).toContain('Unsigned, the package itself was not authenticated');
         const german = renderEndorsementPreview(review.endorsementPreview({ role: 'officer' }, null), doc, { language: 'de' });
         expect(german.getAttribute('data-statement')).toBe('acknowledged');
@@ -160,7 +166,7 @@ describe.each(['de-DE', 'en'])('report view (%s)', language => {
         expect(rows.map(row => row.getAttribute('data-signature'))).toEqual(['verified', 'verified', 'verified']);
         expect(rows[0]?.textContent).toContain(de ? 'Paket selbst nachgerechnet · Reproduziert' : 'Replayed the package itself · Reproduced');
         // Core 0.24.0: the replaying implementation and application, and every outcome of the replay.
-        expect(rows[0]?.textContent).toContain('@open-charging-cloud/chargy-core 0.24.0 · ChargyWebApp 1.6.0');
+        expect(rows[0]?.textContent).toContain(coreSoftware + ' · ChargyWebApp 1.6.0');
         expect(rows[0]?.textContent).toContain(de ? 'Befunde ohne die Software' : 'Findings apart from the software');
         expect(rows[0]?.textContent).toContain(de ? 'Archivierte Richtlinie' : 'Archived policy');
         expect(rows[0]?.textContent).toContain(review.archivePolicySha256 ?? 'missing policy digest');
