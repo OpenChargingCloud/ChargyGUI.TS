@@ -44,8 +44,8 @@ export function applicationCheckFields(doc:         Document,
     // The same one value over the release's files as the identity section shows over the
     // package's, so the two can be compared without reading both lists.
     const buildDigest = release ? applicationBuildDigest(release.artifacts) : null;
-    if (buildDigest) field(t('releaseBuildDigest', 'Digest of that release\'s files',
-                             'Digest der Dateien dieser Veröffentlichung'), buildDigest);
+    if (buildDigest) field(t('releaseBuildDigest', 'Which files that release consists of',
+                             'Aus welchen Dateien diese Veröffentlichung besteht'), buildDigest);
 
     if (release && release.artifacts.length) {
         const files = field.block(t('releaseArtifacts', 'Files of that release',

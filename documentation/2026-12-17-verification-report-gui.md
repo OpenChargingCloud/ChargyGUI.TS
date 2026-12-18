@@ -80,6 +80,11 @@ Since Core 0.24.1 the identity section and the application check each show
 `applicationBuildDigest`, one value over all delivered files, so a reader can compare a
 package's identity with a release by one value instead of two lists; for a confirmed package
 the two print the same value, and the flow test compares it with Core's own `buildDigest`.
+Its label is the question it answers - "which files this build consists of" - not its
+algorithm, which the value carries anyway: a host may show a second hash of the very same
+files that answers a different question, as the ChargyWebApp does when it compares the bytes
+it was served with a value published per version. Both would be "a SHA-512 of this software",
+and they are never the same number.
 The tests take the implementation version from `verificationSoftware` rather than writing it
 out: these packages are built with whatever Core is installed, and a hard-coded version turns
 every Core release into a handful of failures that say nothing.

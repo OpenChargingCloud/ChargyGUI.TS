@@ -131,9 +131,14 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             // One value for all delivered files, so an identity and a published release can be
             // compared without reading two lists side by side. Equal values say the two lists
             // name the same files - not that those files ran, which nothing here can say.
+            //
+            // The label is the question it answers, because a host may well show a second
+            // hash of the same files that answers another one: the ChargyWebApp compares the
+            // bytes it was served with a value published per version. Both are "a SHA-512 of
+            // this software" and they are never the same number.
             const buildDigest = applicationBuildDigest(identity.artifacts);
-            if (buildDigest) field(t('buildDigest', 'Digest of the delivered files',
-                                     'Digest der ausgelieferten Dateien'), buildDigest);
+            if (buildDigest) field(t('buildDigest', 'Which files this build consists of',
+                                     'Aus welchen Dateien dieser Build besteht'), buildDigest);
             if (identity.artifacts.length) {
                 const files = software.appendChild(doc.createElement('details'));
                 files.appendChild(doc.createElement('summary')).textContent =
