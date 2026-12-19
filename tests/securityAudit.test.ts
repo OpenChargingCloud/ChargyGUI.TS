@@ -44,14 +44,39 @@ const forbiddenSinkPatterns: readonly { readonly name: string; readonly regex: R
     { name: "string setTimeout",       regex: /\bset(?:Timeout|Interval)\s*\(\s*["'`]/ }
 ];
 
-function scanDirectoryForForbiddenSinks(dir: string, extension: string): string[] {
+/**
+ * Ways a module could reach the network by itself. The GUI opens no connection of its own: POI
+ * and LiveLink requests go through the one pluggable bridge in poiTransport (which the Electron
+ * shell replaces with IPC), and the verification service flow through a host callback
+ * (`ServiceTransport`). A direct call anywhere else would bypass the SSRF policy, the payload
+ * ceilings and the host's own transport, so it fails here before review has to catch it.
+ */
+const networkAccessPatterns: readonly { readonly name: string; readonly regex: RegExp }[] = [
+    { name: "fetch",               regex: /\bfetch\s*\(/ },
+    { name: "XMLHttpRequest",      regex: /\bXMLHttpRequest\b/ },
+    { name: "WebSocket",           regex: /\bWebSocket\s*\(/ },
+    { name: "EventSource",         regex: /\bEventSource\s*\(/ },
+    { name: "sendBeacon",          regex: /\bsendBeacon\b/ },
+    { name: "RTCPeerConnection",   regex: /\bRTCPeerConnection\b/ },
+    { name: "importScripts",       regex: /\bimportScripts\b/ },
+    { name: "dynamic import",      regex: /\bimport\s*\(/ }
+];
+
+/** The single module allowed to call the platform's fetch: the bridge that applies the transport policy. */
+const networkBridgeModules: ReadonlySet<string> = new Set(["poiTransport.ts", "poiTransport.js"]);
+
+function scanDirectoryForForbiddenSinks(dir: string, extension: string,
+                                        patterns = forbiddenSinkPatterns,
+                                        allowed: ReadonlySet<string> = new Set()): string[] {
     const files = readdirSync(dir).filter(name => name.endsWith(extension)).sort();
     expect(files.length).toBeGreaterThan(0);
 
     const violations: string[] = [];
     for (const file of files) {
+        if (allowed.has(file))
+            continue;
         const content = readFileSync(path.join(dir, file), "utf8");
-        for (const rule of forbiddenSinkPatterns) {
+        for (const rule of patterns) {
             if (rule.regex.test(content))
                 violations.push(`${file}: ${rule.name}`);
         }
@@ -80,6 +105,19 @@ describe("ChargyGUI security & audit invariants (WELMEC 7.2 / EU CRA)", () => {
                 expect(Buffer.compare(actual, expected)).toBe(0);
             }
         }
+    });
+
+    test("no src or dist module opens a network connection except the POI transport bridge", () => {
+        const srcDir = path.join(repoRoot, "src");
+        expect(scanDirectoryForForbiddenSinks(srcDir, ".ts", networkAccessPatterns, networkBridgeModules)).toEqual([]);
+
+        // The rule must be able to see a call at all: the bridge is the one place that makes one.
+        const bridge = readFileSync(path.join(srcDir, "poiTransport.ts"), "utf8");
+        expect(networkAccessPatterns.filter(rule => rule.regex.test(bridge)).map(rule => rule.name)).toEqual(["fetch"]);
+
+        const distDir = path.join(repoRoot, "dist");
+        if (existsSync(distDir))
+            expect(scanDirectoryForForbiddenSinks(distDir, ".js", networkAccessPatterns, networkBridgeModules)).toEqual([]);
     });
 
     test("liveLinkTrust hashes origins with HMAC-SHA-256 + per-entry salt and fails closed on unknown algorithms", () => {

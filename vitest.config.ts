@@ -52,7 +52,7 @@ export default defineConfig({
         "src/longTermView.ts":             { branches: 90 },
         "src/poiVerification.ts":          { branches: 80 },
         "src/verificationEvidence.ts":     { branches: 75 },
-        "src/verificationService.ts":      { branches: 85 },
+        "src/verificationService.ts":      { branches: 90 },
         "src/verificationServiceView.ts":  { branches: 75 },
         "src/applicationCheckView.ts":     { branches: 65 },
         "src/verificationTexts.ts":        { branches: 60 },

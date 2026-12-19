@@ -14,7 +14,7 @@ versions and are always listed first below.
 - **Verification report with software identity, signatures and timestamps**
   ([`src/verificationEvidence.ts`](src/verificationEvidence.ts),
   [`src/verificationReviewView.ts`](src/verificationReviewView.ts)). Requires
-  ChargyCore 0.25.0 (`supportsVerificationEndorsements()`).
+  ChargyCore 0.25.1 (`supportsVerificationEndorsements()`).
   - `VerificationReview` exposes the application identity of manifest v2
     (`application`) and the structure of a surrounding chain (`chain`).
     `openPackage` also opens a VEPL. `withEndorsement`, `timeRequest` and
@@ -103,7 +103,7 @@ versions and are always listed first below.
 - **Shared view texts** ([`src/verificationTexts.ts`](src/verificationTexts.ts)):
   `verificationTexts` provides the built-in English and German wording of the
   verification views, overridable per namespaced key by the host.
-- **Verification report flow fixtures** of ChargyCore.TS `v0.25.0` in
+- **Verification report flow fixtures** of ChargyCore.TS `v0.25.1` in
   `tests/fixtures/VerificationReportFlow/`, with
   [`tests/verificationReportFlow.test.ts`](tests/verificationReportFlow.test.ts)
   checking the display against their `expected.json`: the exported report, a
@@ -116,9 +116,13 @@ versions and are always listed first below.
 
 ### Changed
 
-- **BREAKING (via `@open-charging-cloud/chargy-core` 0.25.0, `^0.25.0`,
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.25.1, `^0.25.1`,
   re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
-  0.25.x.** Core refuses an endorsement of the role `service` with the
+  0.25.1 or later within 0.25.** 0.25.0 is excluded on purpose: it was
+  published from a work tree with CRLF line endings in two sources, so its
+  source maps differ from a build of its tag; 0.25.1 rebuilds byte for byte.
+  Through Core the runtime tree moves to `file-type` 22.4.0, `strtok3`
+  10.10.1, `token-types` 6.2.1 and `@tokenizer/token` 1.0.0. Core refuses an endorsement of the role `service` with the
   statement `acknowledged`, refuses to build or open a refusal without the
   signer's report, and decides through `chainExtends` whether a service kept
   every entry it was sent, time rounds included. The GUI no longer compares
@@ -133,23 +137,33 @@ versions and are always listed first below.
   `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
   `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
   nothing in this dependency tree calls.
-- Enforce per-file branch-coverage gates for `verificationService.ts` (85%),
+- Enforce per-file branch-coverage gates for `verificationService.ts` (90%),
   `verificationServiceView.ts` (75%), `applicationCheckView.ts` (65%) and
   `verificationTexts.ts` (60%) in the Node run, 32 gates in all; the combined
   run inherits them ([`vitest.config.ts`](vitest.config.ts)). New tests in
   [`tests/verificationService.test.ts`](tests/verificationService.test.ts)
   cover an answer that carries no `service` endorsement (never a pass), time
   services that fail (the signature result stays, with the reason), and the
-  transport's own words with and without a reason; branch coverage of the
-  service flow rises from 64% to 89%. The remaining branches are fallbacks no
-  public call reaches. Development only.
+  transport's own words with and without a reason, and a structurally broken
+  answer, which is reported as failed rather than thrown; branch coverage of
+  the service flow rises from 64% to 93%. The catch around `chainExtends` in
+  [`src/verificationService.ts`](src/verificationService.ts) is gone: `withChain`
+  reads the answer first with the same reader, so a broken archive never got
+  that far. The remaining branches are fallbacks no public call reaches.
+- [`tests/securityAudit.test.ts`](tests/securityAudit.test.ts) fails when any
+  `src/*.ts` or `dist/*.js` module other than the POI transport bridge
+  ([`src/poiTransport.ts`](src/poiTransport.ts)) calls `fetch`, `XMLHttpRequest`,
+  `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`,
+  `importScripts` or a dynamic `import()`. POI and LiveLink requests go through
+  that bridge, the verification service through the host's `ServiceTransport`;
+  a direct call elsewhere would bypass the transport policy. Development only.
 - Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
   [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 58 `src/*.ts`
   modules assigned to a layer (14 were missing, among them the long-term,
-  report and service modules), Core `^0.25.0`, 18 suites / 163 tests, 32 gates,
+  report and service modules), Core `^0.25.1`, 18 suites / 165 tests, 32 gates,
   243 packed files, the service flow's data path and the checks added with
-  Core 0.25.0. The evidence section names Core `898f2e54` and states that the
-  published Core 0.25.0 differs from a build of that commit in two source maps.
+  Core 0.25. The evidence section names Core `05bc6a2b`, whose npm release a
+  clean build of the tag reproduces byte for byte.
 
 ### Fixed
 
@@ -163,10 +177,11 @@ versions and are always listed first below.
   chunks; the test answered the request for a shared chunk with the entry's own
   code, and the import failed with a missing export. The package itself was not
   affected. Development only.
-- The pinned integration builds ChargyCore.TS v0.25.0 (`898f2e54`) instead of
+- The pinned integration builds ChargyCore.TS v0.25.1 (`05bc6a2b`) instead of
   0.23.0 (`644cd348`), in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
   and locally ([`scripts/test-core-poi.mjs`](scripts/test-core-poi.mjs)). The old pin
-  could not satisfy `^0.25.0`. Locally the sibling checkout must be installed at
+  could not satisfy `^0.25.1`, and v0.25.0 failed the fixture provenance check
+  because its npm release was not built from a normalized tree. Locally the sibling checkout must be installed at
   exactly the pinned commits; a checkout ahead of them fails the toolchain check.
   Development only.
 

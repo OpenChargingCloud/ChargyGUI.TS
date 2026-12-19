@@ -267,6 +267,17 @@ describe('Verification service flow', () => {
         }
     });
 
+    test('reports a structurally broken answer as failed instead of throwing', async () => {
+        // withChain reads the answer before chainExtends does, with the same reader, so a broken
+        // archive is turned into a failed result there and never reaches the comparison.
+        for (const evidence of [new Uint8Array(0), Uint8Array.of(1, 2, 3), review.exportFile('vep').data.slice(0, 100)]) {
+            const result = await submitForEndorsement(review, config(() =>
+                Promise.resolve({ outcome: 'answered', evidence })));
+            expect(result).toMatchObject({ outcome: 'failed', signature: 'missing', review: null, samePackage: false });
+            expect(result.reason).toBeTruthy();
+        }
+    });
+
     test('passes the words of the transport on, and only those', async () => {
         const silent = await submitForEndorsement(review, config(() => Promise.resolve({ outcome: 'failed' })));
         expect(silent).toMatchObject({ outcome: 'failed', review: null, reason: null });

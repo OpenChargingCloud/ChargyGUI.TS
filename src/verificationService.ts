@@ -179,14 +179,10 @@ export async function assessServiceEndorsement(review: VerificationReview, retur
     // endorsement, stored report and time round at its position. The comparison this file did
     // itself, by endorsement position and signing key plus the serial digests, could not see
     // past a time round, which hides the serial entries.
-    let keptEverything: boolean;
-    try {
-        keptEverything = core.chainExtends(submittedArchive(review), returned);
-    } catch (error) {
-        // A structurally impossible answer, e.g. a chain around other bytes.
-        return { ...base, reason: error instanceof Error ? error.message : String(error) };
-    }
-    if (!keptEverything)
+    // chainExtends throws only for a structurally invalid archive. withChain above has already read
+    // `returned` with the same reader, and the other side is this review's own export, so a broken
+    // answer was rejected there and cannot reach this call.
+    if (!core.chainExtends(submittedArchive(review), returned))
         return { ...base, reason: 'The returned chain dropped signatures that were sent with the package' };
     const assessment = adopted.endorsements({ endorsers: [{ role: 'service', key: config.serviceKey }] });
     // The last `service` endorsement is the answer to this request; earlier ones belong to earlier rounds.
