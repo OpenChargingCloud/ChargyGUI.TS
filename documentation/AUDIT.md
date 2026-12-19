@@ -17,7 +17,7 @@ This document is the central technical audit guide for the **`@open-charging-clo
 | License | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
 | Target runtimes | Browser DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (build & tests) |
 | Language / build | TypeScript 7.0.2 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + inline source maps), ESLint `strictTypeChecked` (TypeScript 6.0.3, `--max-warnings=0`) |
-| Core dependencies | `@open-charging-cloud/chargy-core@^0.23.0` (Layer 1 — 100% DOM-free legally relevant verification core), `@open-charging-cloud/wwcp-poi@^0.8.0` (single-instance POI verification), `@noble/hashes@^2.5.0` (HMAC-SHA-256) |
+| Core dependencies | `@open-charging-cloud/chargy-core@^0.25.0` (Layer 1 — 100% DOM-free legally relevant verification core), `@open-charging-cloud/wwcp-poi@^0.8.0` (single-instance POI verification), `@noble/hashes@^2.5.0` (HMAC-SHA-256) |
 | Security policy | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
 ### 1.1 Allocation of Regulatory Regimes & Competent Bodies
@@ -77,7 +77,7 @@ flowchart TD
 
 ### 2.2 Internal Classification within `ChargyGUI.TS`
 
-All **43 source files** under `src/` (plus the build helper [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs)) are unambiguously assigned to exactly one of the following three classes:
+All **58 source files** under `src/` (plus the build helper [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs)) are unambiguously assigned to exactly one of the following three classes:
 
 #### Layer A — Legally Relevant Presentation Core
 These modules constitute the presentation core relevant to PTB-A 50.7 / WELMEC 7.2. They ensure that measurement values, meter identities, hashes, public keys, expected signatures, and the verification verdict (`valid`/`invalid`) are rendered faithfully, deterministically, and without XSS, spoofing, or race-condition hazards. Every change in this layer requires change assessment under Section 8.1.
@@ -101,8 +101,8 @@ These modules handle file detection, transport and SSRF hardening, URL/EVSE-ID v
 | **Visual security fingerprints** | [`src/securityFingerprint.ts`](../src/securityFingerprint.ts), [`src/securityFingerprintView.ts`](../src/securityFingerprintView.ts) | Deterministic `drunken-bishop-v1` visualization (17×9 grid, 1–64 byte hex) as SVG + full hex display/copy button; explicitly **presentation only, never a trust decision** |
 | **Single-instance bridge & config parser** | [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), [`src/trustedPublicKeys.ts`](../src/trustedPublicKeys.ts), [`src/roamingNetworks.ts`](../src/roamingNetworks.ts) | Single-instance re-export of `@open-charging-cloud/wwcp-poi`; fail-closed JSONL parser for bundled keys (`parseTrustedPublicKeysJSONL`: rejects UTF-8 BOM, malformed lines, and duplicate key IDs); grouping of authenticated vs. unverified roaming networks |
 
-#### Layer C — Experimental / Extensions (WWCP-POI Trust UI, CTR-EV Views, Live Transparency, Price Binding & Historical Evidence)
-These **30 modules** implement UI panels, data loaders, and IndexedDB stores for WWCP Proof-of-Integrity (POI), CTR-EV vehicle verification & Dual-Custody reconciliation, LiveLink sessions, station proofs, policy succession, local equivocation detection, and tariff/price verification. No final PTB type-examination certificate is assumed for these extensions; they **never** interfere with classic legal-metrology verification paths.
+#### Layer C — Experimental / Extensions (WWCP-POI Trust UI, CTR-EV Views, Live Transparency, Price Binding, Historical Evidence, Long-Term Review & Verification Reports)
+These **45 modules** implement UI panels, data loaders, and IndexedDB stores for WWCP Proof-of-Integrity (POI), CTR-EV vehicle verification & Dual-Custody reconciliation, LiveLink sessions, station proofs, policy succession, local equivocation detection, tariff/price verification, long-term review, and verification reports with their signatures and the verification service flow. No final PTB type-examination certificate is assumed for these extensions; they **never** interfere with classic legal-metrology verification paths.
 
 | Domain | Source Files | Status & Security Boundary |
 |---|---|---|
@@ -113,6 +113,10 @@ These **30 modules** implement UI panels, data loaders, and IndexedDB stores for
 | **Live POI sessions, session evidence & historical checks** | [`src/livePOISession.ts`](../src/livePOISession.ts), [`src/sessionPOIData.ts`](../src/sessionPOIData.ts), [`src/sessionPOIPanel.ts`](../src/sessionPOIPanel.ts), [`src/sessionEvidenceStore.ts`](../src/sessionEvidenceStore.ts), [`src/historicalSessionPanel.ts`](../src/historicalSessionPanel.ts) | LiveLink continuity & equivocation recording (`observeRejectedLiveCandidate`), price pinning, size ceilings (`8 MiB` POI input, `4 MiB` live/historical/price evidence, `16 MiB` archive / `2 MiB` UTF-8 snapshot in `ChargySessionEvidence` v2), paginated archive (`listPage`), content-hash identity (`sessionEvidenceId`), strict EVSE conflict rejection (`sessionEVSEId`) |
 | **Price & tariff binding (incl. witness receipts)** | [`src/sessionPriceData.ts`](../src/sessionPriceData.ts), [`src/sessionPricePanel.ts`](../src/sessionPricePanel.ts), [`src/pricePublicationData.ts`](../src/pricePublicationData.ts) | Bounded retrieval of `/priceStatements` (`2 MiB`) and witness publication receipts (max `16` queries, `64` receipts, `4 MiB` total budget, `referrerPolicy: "no-referrer"`, no customer or start-document transmission) |
 | **CTR-EV vehicle verification views & Dual-Custody merge UI** | [`src/evLocalization.ts`](../src/evLocalization.ts), [`src/evVerificationViews.ts`](../src/evVerificationViews.ts), [`src/evSessionPanel.ts`](../src/evSessionPanel.ts) | XSS-free DOM presentation of `ChargyCore.TS` CTR-EV verification models (`EVSessionPanel`, `renderDualCTRMergeView`, `resolveI18NString`); distinguishes proven (`invalid`) vs. unproven (`warning`) omitted rejections, station reading conflicts, and confirmation conflicts; stays empty for station-only CTRs |
+| **CTR-EV balance & session verification views** | [`src/evBalanceView.ts`](../src/evBalanceView.ts), [`src/sessionVerificationView.ts`](../src/sessionVerificationView.ts) | XSS-free presentation of Core's metrological energy balances per direction (`renderEVBalanceView`, `renderReportEnergyBalances`) and of the session's independent verification dimensions (`sessionDimensions`, `renderSessionVerificationView`) without deriving an overall verdict |
+| **POI verification adapter & failure view** | [`src/poiVerification.ts`](../src/poiVerification.ts), [`src/poiVerificationView.ts`](../src/poiVerificationView.ts) | Calls the dedicated WWCP-POI APIs within a `VerificationBudget` (`runPOICheck`, `assertMeterProfile`, `assertHistoricalTime`, `snapshotCheckpoints`); the installed verifier classifies interruptions, which are reported as incomplete (`POIIncompleteError`, `renderPOIFailure`), never as a pass; `canPinPrice` pins a price only with valid signatures, binding, publication, agreement and consent, no chain gaps and a satisfied checkpoint policy |
+| **Long-term review, evidence archive & reading traces** | [`src/longTermReview.ts`](../src/longTermReview.ts), [`src/longTermView.ts`](../src/longTermView.ts), [`src/evidenceArchiveStore.ts`](../src/evidenceArchiveStore.ts), [`src/measurementTrace.ts`](../src/measurementTrace.ts) | Capability-gated calls into Core's long-term API (`supportsLongTermReview`, `reviewTrustedArchive`, `inspectArchiveCoverage`); the views keep protection gaps, missing commits and unsettled time rounds (`NOT_YET_SETTLED`) visible; IndexedDB `ChargyVerificationArchives` stores VEP/VEPL bytes under `kind:SHA-256`, where a digest identifies bytes and never a trust decision; reading traces keep the report hash, JSON Pointers and individual Core decisions |
+| **Verification reports, endorsements, signing preview & verification service** | [`src/verificationEvidence.ts`](../src/verificationEvidence.ts), [`src/verificationReviewView.ts`](../src/verificationReviewView.ts), [`src/applicationCheckView.ts`](../src/applicationCheckView.ts), [`src/verificationTexts.ts`](../src/verificationTexts.ts), [`src/verificationService.ts`](../src/verificationService.ts), [`src/verificationServiceView.ts`](../src/verificationServiceView.ts) | Opens VEP/VEPL through Core (inputs max `50 MiB`, archives max `64 MiB`); the software identity is shown as a claim; signatures are checked per role against locally selected keys only; the signing preview is Core's frozen payload. The service flow opens no connection itself: transport (`ServiceTransport`), operator, purpose, pinned service key and time services come from the host. An answer is adopted only if Core's `chainExtends` confirms that it extends exactly the bytes sent, and its endorsement is verified against the pinned key, never against a key from the answer |
 
 ---
 
@@ -122,7 +126,7 @@ These **30 modules** implement UI panels, data loaders, and IndexedDB stores for
 
 ```mermaid
 flowchart LR
-    Untrusted["Untrusted inputs (measurement metadata, QR codes, LiveLink URLs, external POI servers, IndexedDB data)"]
+    Untrusted["Untrusted inputs (measurement metadata, QR codes, LiveLink URLs, external POI servers, verification service answers, IndexedDB data)"]
     TB1["Trust Boundary 1: Layer B (SSRF/protocol filter, EVSE-ID validation, streaming payload limits, JSONL parser)"]
     TB2["Trust Boundary 2: Layer A (XSS-free DOM renderer, single-pass substitution, concurrency reset, WeakMap separation)"]
     TB3["Trust Boundary 3: Delegated cryptography (ChargyCore.TS & @open-charging-cloud/wwcp-poi, no cached green flags)"]
@@ -159,7 +163,7 @@ flowchart LR
 
 | WELMEC 7.2 / PTB Requirement | Technical Implementation in `ChargyGUI.TS` | Evidence / Verification |
 |---|---|---|
-| **P1 — Software Identification** | Unambiguous package version ([`package.json`](../package.json)), deterministic SHA-256/SHA-512 checksums across all 171 published files and the packed `.tgz` archive (`artifacts/SHA512SUMS.txt`, `artifacts/build-manifest.json`) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), Sections 7 & 8 |
+| **P1 — Software Identification** | Unambiguous package version ([`package.json`](../package.json)), deterministic SHA-256/SHA-512 checksums across all 243 published files and the packed `.tgz` archive (`artifacts/SHA512SUMS.txt`, `artifacts/build-manifest.json`) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), Sections 7 & 8 |
 | **P2 / PTB-A 50.7 Sec. 3.1.1.3 B — Faithful Presentation** | Direct 1:1 data-driven rendering of plain-text fields, hex slices, hash, public key, expected signature, and verification verdict (`valid`/`invalid`) from `IMeasurementDetailModel` without HTML interpretation; full reset & discarding of superseded concurrent renders | [`src/measurementDetailsRenderer.ts`](../src/measurementDetailsRenderer.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts) |
 | **P3 / P4 — Protection Against Inadmissible Influence & Spoofing** | 0 XSS/code-injection sinks in `src/` & `dist/`; URL scheme allowlist (`createSafeExternalLink`); strict 3-state distinction (`valid` / `warning` / `invalid`) in historical verification views; no cached "green flags" | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts), [`tests/historicalSessionPanel.test.ts`](../tests/historicalSessionPanel.test.ts), [`tests/sharedComponents.test.ts`](../tests/sharedComponents.test.ts) |
 | **Extension S — Software Separation** | Three-tier separation (Core vs. GUI vs. Shell) plus internal Layer A / B / C classification; `SessionElementRegistry` (`WeakMap`) prevents DOM properties on `ChargyCore` objects; byte-verified Core asset sync (`dist/core/*`) | Section 2, [`src/sessionUIState.ts`](../src/sessionUIState.ts), [`tests/measurementDetailsRenderer.test.ts`](../tests/measurementDetailsRenderer.test.ts), [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) |
@@ -188,7 +192,7 @@ Charge Point Operators (CPOs), municipal utilities, and energy suppliers fall un
 |---|---|---|
 | **Art. 21(2)(d) — Supply-Chain Security** | Traceability of components, third-party libraries, build integrity, and supplier CI hardening | Deterministic & **offline schema-validated CycloneDX 1.6 & SPDX 2.3 SBOMs**, lockfile-pinned dependencies (`package-lock.json`), cross-OS byte-identical builds across Linux, Windows, and macOS (`SHA512SUMS.txt`, `TARBALL-SHA512SUMS.txt`, `.tgz`), packed-tarball consumer verification (`npm run test:consumer`), commit-SHA-pinned GitHub Actions with `permissions: { contents: read }`, daily/CI `npm audit` |
 | **Art. 21(2)(e) — Security in Acquisition, Development & Maintenance incl. Vulnerability Handling** | Structured vulnerability disclosure, patching, and secure development lifecycle | [`SECURITY.md`](../SECURITY.md) (Private Vulnerability Reporting + PGP `0xC6CBE6A4`), strict static analysis (`tsc`, `eslint --max-warnings=0`), documented change classification & PTB-freeze rules (Section 8), complete [`CHANGELOG.md`](../CHANGELOG.md) |
-| **Art. 21(2)(f) — Assessing Effectiveness of Cybersecurity Risk-Management Measures** | Continuous, reproducible technical verification rather than paper-only assertions | Automated CI verification across Ubuntu, Windows & macOS: 14 Vitest suites (104 tests incl. XSS/SSRF/concurrency/integrity audit on `src/` & `dist/`), **28 enforced per-file branch-coverage gates** (`npm run test:coverage`), strict packed-consumer test (`npm run test:consumer`), headless Chromium migration test against compiled `dist/`, daily Nightly run with floating-dependency check & audit report |
+| **Art. 21(2)(f) — Assessing Effectiveness of Cybersecurity Risk-Management Measures** | Continuous, reproducible technical verification rather than paper-only assertions | Automated CI verification across Ubuntu, Windows & macOS: 18 Vitest suites (159 tests incl. XSS/SSRF/concurrency/integrity audit on `src/` & `dist/`), **32 enforced per-file branch-coverage gates** (`npm run test:coverage`), strict packed-consumer test (`npm run test:consumer`), headless Chromium migration test against compiled `dist/`, daily Nightly run with floating-dependency check & audit report |
 | **Art. 21(2)(h) — Policies and Procedures for Cryptography & Encryption** | Transparency on cryptographic algorithms, transport encryption, and post-quantum readiness | Full cryptography inventory (Section 6): enforced `https:`/`wss:` by default, `HMAC-SHA-256` with 256-bit CSPRNG salt in TOFU store, `SHA-256` content integrity; delegated verification to `@open-charging-cloud/chargy-core` (incl. FIPS 204 ML-DSA migration path) and `@open-charging-cloud/wwcp-poi` |
 | **Art. 23 — Incident Reporting Obligations (24h / 72h / 1 month)** | Operators must notify the BSI of significant incidents within statutory deadlines | Confidential initial coordination via [`SECURITY.md`](../SECURITY.md) and GitHub Security Advisories with unambiguous affected version ranges (currently `< 0.8.0`, see [`SECURITY.md`](../SECURITY.md)), enabling integrating operators to perform impact assessments within 24h/72h windows |
 
@@ -219,20 +223,20 @@ Charge Point Operators (CPOs), municipal utilities, and energy suppliers fall un
 |---|---|---|---|
 | **Zero HTML/script-injection sinks (`src/` & `dist/`) & Core asset fidelity** | WELMEC 7.2, PTB-A 50.7, EU CRA Annex I Part I (2)(j) | All `src/*.ts`, compiled `dist/*.js` & `dist/core/*` | [`tests/securityAudit.test.ts`](../tests/securityAudit.test.ts) (scans `src/*.ts` **and** `dist/*.js` for 11 forbidden sinks incl. `innerHTML`, `DOMParser`, `setHTMLUnsafe`, `createContextualFragment`, `srcdoc`, `eval`, string `setTimeout`; byte-for-byte comparison of `dist/core/*` against `@open-charging-cloud/chargy-core`) |
 | **Strict static type, lint & packed-consumer verification** | EU CRA Annex I Part I (1)/(2)(j), EU NIS2 Art. 21(2)(e)/(f) | [`tsconfig.json`](../tsconfig.json), [`tsconfig.build.json`](../tsconfig.build.json), [`eslint.config.js`](../eslint.config.js), [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | `npm run typecheck` (`strict`, `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `noImplicitOverride`), `npm run lint` (`strictTypeChecked`, `--max-warnings=0`), & `npm run test:consumer` (strict `NodeNext`, `skipLibCheck: false`, all package exports incl. CTR-EV & embedded `sourcesContent` verified from packed `.tgz`) |
-| **Enforced per-file branch-coverage gates (28 modules)** | WELMEC 7.2, EU CRA Annex I Part I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` enforcing 28 per-file branch thresholds across all 3 Layer-A modules, all 8 Layer-B modules, and 17 Layer-C/CTR-EV modules in CI job `supply-chain-audit`) |
+| **Enforced per-file branch-coverage gates (32 modules)** | WELMEC 7.2, EU CRA Annex I Part I (1), EU NIS2 Art. 21(2)(f) | [`vitest.config.ts`](../vitest.config.ts) | `npm run test:coverage` (`@vitest/coverage-v8` enforcing 32 per-file branch thresholds across all 3 Layer-A modules, all 8 Layer-B modules, and 21 Layer-C/CTR-EV modules in CI job `supply-chain-audit`) |
 | **Cross-OS reproducible build artifacts & checksums** | WELMEC 7.2 (software identification), EU CRA Annex I Part II (8), EU NIS2 Art. 21(2)(d) | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs), [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs), [`scripts/sync-core-assets.mjs`](../scripts/sync-core-assets.mjs) | `npm run verify:reproducible` + `sha256sum -c` / `sha512sum -c` (`SHA*SUMS.txt` & `TARBALL-SHA*SUMS.txt`) + automated cross-OS comparison (`reproducible-build-matrix` & `reproducible-build-compare` across Linux, Windows, and macOS in CI) |
 | **Deterministic & schema-validated SBOM (CycloneDX 1.6 & SPDX 2.3)** | EU CRA Annex I Part II (1), EU NIS2 Art. 21(2)(d) | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs), [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | `SOURCE_DATE_EPOCH=... npm run sbom`, byte comparison (`cmp -s`) & `npm run sbom:validate` against SHA-256-pinned offline schemas (`schemas/`) in CI job `supply-chain-audit` |
 
 ---
 
-### 5.3 Packed GUI regression evidence (14 December 2026)
+### 5.3 Packed GUI regression evidence (19 December 2026)
 
 The packed consumer checks [20 public types](../scripts/consumer-contracts.mts) in both assignment directions against ChargyCore and WWCP/POI. TypeScript 6 and 7 compile them with `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` enabled and `skipLibCheck` disabled. Only Core’s completeness assessment can mark a live session as complete.
 
 | Test configuration | Evidence and limits |
 |---|---|
-| GUI 0.8.0, locked Core 0.23.0, POI 0.8.0, @noble/hashes 2.5.0 | `npm run test:consumer -- --browser` checks the extracted package in Node and Chromium, including missing dimensions, literal diagnostic text, and short and long Merkle paths. The consumer requires the report and long-term APIs with both TypeScript 6 and 7. |
-| Core [644cd348](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/644cd3480c5f1ee21669bc982078ab2b7329fe9a/documentation/SoftwareAudit.md) and POI [20fdabe2](https://github.com/OpenChargingCloud/WWCP_POI.TS/blob/20fdabe290f28de873733608017d7a7d95504f7c/docs/audit/requirements.md) | These links identify the upstream software audit and requirements catalogue. GUI evidence comes from the tests below. The commits match the gitHead values of both npm releases. |
+| GUI after 0.8.1, locked Core 0.25.0, POI 0.8.0, @noble/hashes 2.5.0 | `npm run test:consumer -- --browser` checks the extracted package in Node and Chromium, including missing dimensions, literal diagnostic text, and short and long Merkle paths. The consumer requires the report and long-term APIs with both TypeScript 6 and 7. |
+| Core [898f2e54](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/898f2e547d2820efd0d8991fbaaa623f33284051/documentation/SoftwareAudit.md) and POI [20fdabe2](https://github.com/OpenChargingCloud/WWCP_POI.TS/blob/20fdabe290f28de873733608017d7a7d95504f7c/docs/audit/requirements.md) | These links identify the upstream software audit and requirements catalogue. GUI evidence comes from the tests below. The commits match the gitHead values of both npm releases. The published Core 0.25.0 is not byte-identical to a build of its commit: its two source maps embed `src/EVMeasurementVerification.ts` and `src/EVDualCTRMerge.ts` with CRLF line endings. The JavaScript is identical. The pinned integration fails its fixture provenance check on this difference until Core publishes a build from a normalized tree. |
 | Published packages and source builds with the same test vectors | [Shared regression cases](../scripts/test-release-cases.mjs) exercise both runtimes. They check escaped duplicate JSON names, invalid Merkle paths, a foreign checkpoint with a matching price root, malformed or reversed tariff bounds, and mixed or truncated OCPI/OCMF groups. The German and English views expose the original diagnostic codes. The checkpoint case isolates membership and does not authenticate the modified checkpoint. |
 | Pinned Node consumer | [Signed vectors](../scripts/test-poi-vectors.mjs) exercise composite keys, revocation, source isolation, price and checkpoint policy, reports v1–v4, decision references, mCBOR, VEP changes, time quorum and renewal. The browser also exercises a VEP replay. Replay alone cannot establish historical authority. |
 
@@ -268,17 +272,17 @@ does not authenticate its contents or recover the original input files.
 | v1 | `ptb.json`, `ptb.mcbor` | Same digest in both archived encodings. No inferred key source. |
 | v2 | `historical.report.json` | Historical key binding per signed OCMF document. Reject a different meter or duplicate document digest. |
 | v3 | `historical.embedded.report.json` | Key sources and verified proof references linked by commit ID within the session. |
-| v4 | `ev.report.json` | Directional balance with the original decision. Core 0.23.0 rejects unsigned station uncertainty, loss estimates and auxiliary meters in a populated reference budget. |
+| v4 | `ev.report.json` | Directional balance with the original decision. Since 0.23.0 Core rejects unsigned station uncertainty, loss estimates and auxiliary meters in a populated reference budget. |
 
 [Reading traces](../src/measurementTrace.ts) preserve the report hash, JSON
 Pointers and individual Core decisions. The station balance belongs to the
 meter and direction. It does not certify one reading. The report view resolves
 details on demand and keeps session trust separate from the signature.
 
-`npm run test:coverage:combined` merges V8 coverage from 143 Node and eight
-Chromium tests. In addition to the 28 Node gates, the combined run checks
+`npm run test:coverage:combined` merges V8 coverage from 159 Node and eight
+Chromium tests. In addition to the 32 Node gates, the combined run checks
 branches in TrustStore (50%), live POI (65%), the report view (75%), reading
-traces (80%), the service flow (60%) and its views (75%). Separate packed tests are excluded. The CI artifact
+traces (80%) and the evidence API (90%). Separate packed tests are excluded. The CI artifact
 contains `combined-coverage/coverage-summary.json`.
 
 After `npm run verify:reproducible`, `npm run test:installed` verifies the
@@ -289,7 +293,7 @@ Registry resolution may change independently of the build lockfile.
 
 ### 5.5 Software identity, signatures and timestamps
 
-With ChargyCore 0.24.0 the [report view](../src/verificationReviewView.ts) also
+Since ChargyCore 0.24.0 the [report view](../src/verificationReviewView.ts) also
 shows the identity of the checking application, the signatures about a package
 and its timestamps. Core decides every result. The GUI only displays it and
 passes host decisions on.
@@ -303,9 +307,10 @@ passes host decisions on.
 | Foreign and copied replays are rejected | `tests/verificationEndorsements.test.ts`: a replay of another package or a copy cannot be signed as `replayed`. Standalone reports cannot be signed. |
 | Only digests leave the device | Browser test: the host receives the time request and returns a token. The review appends it structurally; `reviewLongTermArchive` authenticates it. |
 | Endorsements never change the run | `withEndorsement` and `withTimestamp` return a new review with the same report and the same VEP. The VEPL round trip keeps chain and report. |
-
+| An answered package stays open | Same test: an endorsement after a time round is accepted, and the next round covers it. |
 | The replay outcome is shown in full | Same test: `reproduced`, `reportMatches`, `findingsMatch`, `policyMatches` with its digest, `manifestSignature` and both report digests of Core 0.24.0, and the replaying implementation and application. |
 | The role `service` is named as a third party | Same test: "Verification service, signing for its operator", with the operator it states. |
+| The application check names the release | [`tests/verificationService.test.ts`](../tests/verificationService.test.ts): the release the signer matched with name, version, commit and files, the reference with its digest and the note that the link alone proves nothing. Core's `applicationBuildDigest` of the identity and of the release print the same value for a confirmed package. The endorsement, the preview and the service answer use one module, [`applicationCheckView.ts`](../src/applicationCheckView.ts). |
 
 A printable or PDF/A-3 version is not part of this release.
 
@@ -325,12 +330,13 @@ and the time services come from the host.
 | The notice names what leaves the device | [`tests/verificationService.test.ts`](../tests/verificationService.test.ts): the original records, the operator, the purpose, the storage without automatic deletion, the fingerprint and every original file with its hash, in German and English. |
 | It is not a consent dialog | Same test: the second button keeps the package here, and the result view then labels the report as having no service signature. |
 | The answer is checked against the pinned key only | Same test: `verified` for the pinned key, `unknownSigner` for another, `missing` without a `service` endorsement. Keys are never taken from the answer. |
-| A substituted or shortened chain is refused | Same test: a chain around other bytes is not adopted, and a chain that dropped signatures sent with the package is refused. |
+| A substituted or shortened chain is refused | Same test: a chain around other bytes is not adopted, and a chain that dropped signatures sent with the package is refused. Core's `chainExtends` decides, time rounds included. |
+| The GUI opens no connection | The transport is a host callback (`ServiceTransport`); the tests drive the flow through a stub. `src/verificationService.ts` contains no `fetch`, `XMLHttpRequest` or `WebSocket`; no automated scan checks this yet. |
 | A signed refusal is never shown as a confirmation | Same test: the outcome is read from the signed claim, so `findingsMatch: false` is labeled as a refusal with the fingerprint of the pinned key, and imported text such as `<img src=x>` stays text. |
-| The differences of a refusal are recomputed, not believed | Same test: they come from the service's own report in the chain, which the signature binds; without that report the view says they cannot be shown. |
-| The time round is checked, for an unsigned package too | Same test: long-term report v4 with `manifest: null` and the round of the answer; without configured time services the view says the timestamp is unchecked. |
+| The differences of a refusal are recomputed, not believed | Same test: they come from the service's own report in the chain, which the signature binds; a refusal without that report does not open. |
+| The time round is checked, for an unsigned package too | Same test: long-term report v4 with `manifest: null` and the round of the answer; without configured time services the view says the timestamp is unchecked. A fresh round reads as not settled yet (`NOT_YET_SETTLED`), with the note that this is a wait and not a verdict. |
 | The application identity stays a claim | Same test: the notice states that nothing in the identity is verified and that the independent replay compensates for it; a service's `applicationCheck` is labeled as the signer's claim. |
-| The display matches Core's own expectations | [`tests/verificationReportFlow.test.ts`](../tests/verificationReportFlow.test.ts): the export, a report checked without the meter-key trust, a tampered export and the four service answers of the ChargyCore.TS `v0.24.0` fixtures are checked against their `expected.json`, the v4 time assessment included. |
+| The display matches Core's own expectations | [`tests/verificationReportFlow.test.ts`](../tests/verificationReportFlow.test.ts): the export, a report checked without the meter-key trust, a tampered export and the four service answers of the ChargyCore.TS `v0.25.0` fixtures are checked against their `expected.json`, the v4 time assessment included. [`tests/fixtureProvenance.test.ts`](../tests/fixtureProvenance.test.ts) fails if the installed Core is not the build that generated them. |
 
 Open points of the flow, including the ones that Core and the service API still
 have to answer, are recorded in
@@ -355,7 +361,7 @@ All asymmetric signature verification, ASN.1 DER / COSE / CBOR decoding, and Mer
 
 | Dependency | Cryptographic Responsibility | Referenced Detailed Inventory |
 |---|---|---|
-| **`@open-charging-cloud/chargy-core@^0.23.0`** (re-exported via [`src/index.ts`](../src/index.ts)) | Legal-metrology measurement verification (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, strict ASN.1 DER, RFC 8785 Canonical JSON, LiveLink document signatures, meter-key binding) | See `ChargyCore.TS/documentation/AUDIT.md`, Section 6 |
+| **`@open-charging-cloud/chargy-core@^0.25.0`** (re-exported via [`src/index.ts`](../src/index.ts)) | Legal-metrology measurement verification (`ECDSA secp192r1/secp224k1/secp256r1/secp256k1/secp384r1/secp521r1`, `Ed25519`/`Ed448`, `ML-DSA-44/65/87`, `SHA-256/384/512`, strict ASN.1 DER, RFC 8785 Canonical JSON, LiveLink document signatures, meter-key binding) | See `ChargyCore.TS/documentation/AUDIT.md`, Section 6 |
 | **`@open-charging-cloud/wwcp-poi@^0.8.0`** (single-instance via [`src/wwcpPoi.ts`](../src/wwcpPoi.ts), uses `@vanaheimr/cose` & `@vanaheimr/metrological-cbor`) | Verification of WWCP-POI Trust Anchors, KeyStatements, ChargingStationProofs, Checkpoints, Merkle inclusion proofs, PriceStatements, witness publication receipts, trust transitions, `observedVersionsChecksum`, X.509 certificate chains of measurement keys, checkpoint evidence records & epoch recovery | Package `@open-charging-cloud/wwcp-poi@0.8.0` (`@noble/hashes`, `@vanaheimr/cose@0.17.0`, `@vanaheimr/metrological-cbor@0.13.0`) |
 
 ### 6.3 Conscious Limitations, Architectural Invariants & Fail-Closed Decisions
@@ -379,15 +385,15 @@ To ensure end-to-end traceability for PTB software freezes (SHA-512 software ide
 
 | Command | Script | Purpose |
 |---|---|---|
-| `npm run verify` | `typecheck && lint && build && test` | Full static analysis (`node scripts/tsc.mjs --noEmit`, `eslint . --max-warnings=0`), build (`dist/` + `dist/core/*`), and Vitest suite (14 suites / 104 tests incl. XSS/SSRF/integrity audit on `src/` **and** `dist/`). The two `tests/*.browser.ts` suites are not part of it; `npm run test:coverage:combined` runs them in Chromium |
-| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Enforces **28 per-file branch-coverage gates** (`@vitest/coverage-v8`) across all 3 Layer-A modules (`80–100%`), all 8 Layer-B modules (`85–100%`), and 17 Layer-C/CTR-EV modules (`60–100%`) |
-| `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packs the real `.tgz`, verifies embedded `sourcesContent` in all 54 `.js.map` files, compiles a strict `NodeNext` (`skipLibCheck: false`) TypeScript consumer against all package exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`), and executes it |
-| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Runs **two clean builds** back-to-back, compares SHA-512 digests of both uncompressed `.tar` and compressed `.tgz` archives byte-for-byte, hashes all 227 packed files, and writes `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json`, and the verified `artifacts/*.tgz` |
+| `npm run verify` | `typecheck && lint && build && test` | Full static analysis (`node scripts/tsc.mjs --noEmit`, `eslint . --max-warnings=0`), build (`dist/` + `dist/core/*`), and Vitest suite (18 suites / 159 tests incl. XSS/SSRF/integrity audit on `src/` **and** `dist/`). The two `tests/*.browser.ts` suites are not part of it; `npm run test:coverage:combined` runs them in Chromium |
+| `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Enforces **32 per-file branch-coverage gates** (`@vitest/coverage-v8`) across all 3 Layer-A modules (`80–100%`), all 8 Layer-B modules (`85–100%`), and 21 Layer-C/CTR-EV modules (`60–100%`) |
+| `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packs the real `.tgz`, verifies embedded `sourcesContent` in all 58 `.js.map` files, compiles a strict `NodeNext` (`skipLibCheck: false`) TypeScript consumer against all package exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`), and executes it |
+| `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Runs **two clean builds** back-to-back, compares SHA-512 digests of both uncompressed `.tar` and compressed `.tgz` archives byte-for-byte, hashes all 243 packed files, and writes `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json`, and the verified `artifacts/*.tgz` |
 | `npm run verify:cross-os` | [`scripts/compare-cross-os-builds.mjs`](../scripts/compare-cross-os-builds.mjs) | Compares `build-manifest.json` outputs across Linux, Windows, and macOS (published files, uncompressed `.tar`, and `.tgz` digests) and emits JSON + Markdown reports |
 | `npm run checksums` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) (`--checksums-only`) | Generates checksum manifests over the current build without running a second pass |
-| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Generates deterministic **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) and **SPDX 2.3** (`artifacts/sbom.spdx.json`) SBOMs via root-graph traversal of `package.json` and `package-lock.json` (with `--out-dir` & `SOURCE_DATE_EPOCH` support, SHA-512 integrity hashes, and full transitive runtime/optional dependency graph of `@open-charging-cloud/chargy-core@0.23.0` and `@open-charging-cloud/wwcp-poi@0.8.0`) |
+| `npm run sbom` | [`scripts/generate-sbom.mjs`](../scripts/generate-sbom.mjs) | Generates deterministic **CycloneDX 1.6** (`artifacts/sbom.cdx.json`) and **SPDX 2.3** (`artifacts/sbom.spdx.json`) SBOMs via root-graph traversal of `package.json` and `package-lock.json` (with `--out-dir` & `SOURCE_DATE_EPOCH` support, SHA-512 integrity hashes, and full transitive runtime/optional dependency graph of `@open-charging-cloud/chargy-core@0.25.0` and `@open-charging-cloud/wwcp-poi@0.8.0`) |
 | `npm run sbom:validate` | [`scripts/validate-sboms.mjs`](../scripts/validate-sboms.mjs) | Validates `artifacts/sbom.cdx.json` and `artifacts/sbom.spdx.json` **100% offline** against the SHA-256-pinned official schemas in `schemas/` (optional `--remote` for hash-verified online retrieval) |
-| `npm run test:coverage:combined` | [`vitest.combined.config.ts`](../vitest.combined.config.ts) | Merges V8 coverage from the Node and Chromium projects and enforces the browser gates (`src/trustStore.ts`, `src/livePOISession.ts`, `src/verificationReviewView.ts`, `src/measurementTrace.ts`, `src/verificationEvidence.ts`) in addition to the 28 Node gates; honours `CHARGY_CHROMIUM_PATH` |
+| `npm run test:coverage:combined` | [`vitest.combined.config.ts`](../vitest.combined.config.ts) | Merges V8 coverage from the Node and Chromium projects and enforces the browser gates (`src/trustStore.ts`, `src/livePOISession.ts`, `src/verificationReviewView.ts`, `src/measurementTrace.ts`, `src/verificationEvidence.ts`) in addition to the 32 Node gates; honours `CHARGY_CHROMIUM_PATH` |
 | `npm run test:installed` | [`scripts/test-installed-consumer.mjs`](../scripts/test-installed-consumer.mjs) | Checks the manifest and SHA-512 of the packed release, then installs the tarball outside the checkout with scripts disabled and strict peer resolution and verifies ESM imports, a single shared POI installation, and the TypeScript 6 and 7 consumer contracts |
 | `npm run test:integration` | [`scripts/test-core-poi.mjs`](../scripts/test-core-poi.mjs) | Builds the SHA-pinned sibling checkouts of `ChargyCore.TS` and `WWCP_POI.TS` into a disposable workspace without changing them, and runs typecheck, lint, asset sync, coverage and the packed consumer against those exact trees |
 | `npm run sbom:tree` | [`scripts/verify-installed-tree.mjs`](../scripts/verify-installed-tree.mjs) | Compares both SBOM dependency graphs with the installed production tree (`npm ls --omit=dev --all`), including dependency edges and absent optional platform binaries (`artifacts/installed-tree.json`) |
@@ -402,7 +408,7 @@ All workflows run with least privilege (`permissions: { contents: read }`) and *
    - `npm ci` (strict lockfile installation with SHA-512 integrity verification across all pinned registry packages)
    - `npm run verify:reproducible` (two-pass build determinism over published files, `.tar`, and `.tgz`)
    - Independent verification via GNU coreutils: `sha256sum -c` & `sha512sum -c` on `SHA256SUMS.txt`, `SHA512SUMS.txt`, `TARBALL-SHA256SUMS.txt`, and `TARBALL-SHA512SUMS.txt`
-   - `npm run test:coverage` (enforcing all 28 per-file branch-coverage gates)
+   - `npm run test:coverage` (enforcing all 32 per-file branch-coverage gates)
    - `node scripts/test-archive.mjs` (IndexedDB v1→v2 migration, pagination & integrity, and the explicit transaction abort of `TrustStore.importAnchor`, in headless Chromium against compiled `dist/`)
    - Deterministic SBOM generation with `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, repeated-run byte comparison (`cmp -s`), and offline schema validation via `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` checking production dependencies for known vulnerabilities
@@ -427,7 +433,7 @@ npm ci
 # 3. Full verification (typecheck, ESLint --max-warnings=0, build, Vitest suite incl. src/ & dist/ security audit)
 npm run verify
 
-# 4. Enforce all 28 per-file branch-coverage gates & verify packed tarball consumer exports
+# 4. Enforce all 32 per-file branch-coverage gates & verify packed tarball consumer exports
 npm run test:coverage
 npm run test:consumer
 
@@ -474,7 +480,7 @@ For an objective audit assessment, known boundaries, open roadmap items, and exp
 
 | Item | Current State | Assessment & Rationale |
 |---|---|---|
-| **Layer C coverage** | The 14 thresholds in [vitest.config.ts](../vitest.config.ts) cover selected modules. Chromium exercises binary storage, text migration and transaction aborts. The packed consumer covers additional DOM cases. | Vitest coverage excludes separate Node and browser runs. Interactive host applications need their own tests. |
+| **Layer C coverage** | The 21 Layer-C thresholds in [vitest.config.ts](../vitest.config.ts) cover selected modules. Chromium exercises binary storage, text migration and transaction aborts. The packed consumer covers additional DOM cases. | Vitest coverage excludes separate Node and browser runs. Interactive host applications need their own tests. |
 | **`savedAt` excluded from `SessionEvidenceStore` content ID** | `sessionEvidenceId()` hashes `anchorPolicyId`, `evseId`, `sessionId`, `document`, and `policySnapshot` — intentionally excluding `savedAt` | Enables content addressing and deduplication of identical session evidence regardless of archival timestamp; actual measurement timestamps remain cryptographically signed inside `document`. Local tampering of `savedAt` affects only local display sorting, not verification. |
 | **Different classification of `evidence-expired`** | `HistoricalSessionPanel` (historical re-check) classifies `evidence-expired` as `warning`, whereas `SessionMeterKeyView` (current live check) classifies it as `invalid` | Intentional domain distinction: during a current/live check, expired live evidence is inadmissible (`invalid`); during historical re-verification of older sessions, cryptographic verification of the original readings remains relevant and is surfaced as a warning. |
 | **Dependence on the Host Shell (Layer 3)** | `ChargyGUI.TS` provides no CSP, HTTP server, or Electron main-process sandbox of its own | Architecturally owned by Layer 3 (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`) and verified within each enclosing product's conformity assessment. |

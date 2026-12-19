@@ -14,7 +14,7 @@ versions and are always listed first below.
 - **Verification report with software identity, signatures and timestamps**
   ([`src/verificationEvidence.ts`](src/verificationEvidence.ts),
   [`src/verificationReviewView.ts`](src/verificationReviewView.ts)). Requires
-  ChargyCore 0.24.0 (`supportsVerificationEndorsements()`).
+  ChargyCore 0.25.0 (`supportsVerificationEndorsements()`).
   - `VerificationReview` exposes the application identity of manifest v2
     (`application`) and the structure of a surrounding chain (`chain`).
     `openPackage` also opens a VEPL. `withEndorsement`, `timeRequest` and
@@ -50,6 +50,22 @@ versions and are always listed first below.
   - `VerificationReview.packageSha512` exposes the digest every endorsement
     binds. `withChain` adopts a chain a remote service returned and rejects
     one around any other bytes.
+  - An application check shows the release the signer matched (name, version,
+    commit and per-file digests) and the reference as a URI with its digest,
+    with the note that the link alone proves nothing. The endorsement in the
+    chain, the signing preview and a service's answer draw it through one
+    internal module ([`src/applicationCheckView.ts`](src/applicationCheckView.ts)),
+    so the three cannot drift apart.
+  - The software identity and an application check both show Core's
+    `applicationBuildDigest`, one value over all delivered files in any order,
+    labelled by which files it covers. For a confirmed package the two print
+    the same value.
+  - A package that a service answered stays open: an officer or a second
+    service can still sign after the time round, and the next round covers
+    that signature.
+  - A fresh time round reads "not settled yet" (`NOT_YET_SETTLED`) in the
+    long-term and the service view, with the note that it is a wait and not a
+    verdict. A timestamp that really lies in the future stays broken.
 - **Signing preview** ([`src/verificationReviewView.ts`](src/verificationReviewView.ts)).
   `VerificationReview.endorsementPreview` returns Core's own frozen payload
   (`previewEvidenceEndorsement`) with the same checks as signing, and
@@ -87,25 +103,47 @@ versions and are always listed first below.
 - **Shared view texts** ([`src/verificationTexts.ts`](src/verificationTexts.ts)):
   `verificationTexts` provides the built-in English and German wording of the
   verification views, overridable per namespaced key by the host.
-
-- **Verification report flow fixtures** of ChargyCore.TS `v0.24.0` in
+- **Verification report flow fixtures** of ChargyCore.TS `v0.25.0` in
   `tests/fixtures/VerificationReportFlow/`, with
   [`tests/verificationReportFlow.test.ts`](tests/verificationReportFlow.test.ts)
   checking the display against their `expected.json`: the exported report, a
   report checked without the meter-key trust, a tampered export, and the four
-  answers of a service.
+  answers of a service. `SOURCE.json` records the source commit, the digest of
+  every copied file and one digest over the installed chargy-core `dist`;
+  [`tests/fixtureProvenance.test.ts`](tests/fixtureProvenance.test.ts) fails
+  when the installed Core is not the build that generated them, even under the
+  same version number.
 
 ### Changed
 
-- `@open-charging-cloud/chargy-core` is now required at `^0.24.0`.
-- `LongTermReviewOptions` and `LongTermAssessment` are unions of v3 and v4, so
-  `reviewLongTermArchive` also assesses a package without a manifest signature.
-  A caller that reads `assessment.manifest` has to handle `null`.
-- Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1
-  (development only; Vite 8.4.4 accepts `~1.5.0`, so one copy remains).
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.25.0, `^0.25.0`,
+  re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
+  0.25.x.** Core refuses an endorsement of the role `service` with the
+  statement `acknowledged`, refuses to build or open a refusal without the
+  signer's report, and decides through `chainExtends` whether a service kept
+  every entry it was sent, time rounds included. The GUI no longer compares
+  chains itself.
+- **BREAKING — `LongTermReviewOptions` and `LongTermAssessment` are unions of
+  v3 and v4**, so `reviewLongTermArchive` also assesses a package without a
+  manifest signature. A caller that reads `assessment.manifest` has to handle
+  `null`.
+- Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1,
+  and lock Vitest's Vite at 8.4.4 (development only; Vite accepts `~1.5.0`, so
+  one Rolldown copy remains).
   `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
   `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
   nothing in this dependency tree calls.
+- Enforce per-file branch-coverage gates for `verificationService.ts` (60%),
+  `verificationServiceView.ts` (75%), `applicationCheckView.ts` (65%) and
+  `verificationTexts.ts` (60%) in the Node run, 32 gates in all; the combined
+  run inherits them ([`vitest.config.ts`](vitest.config.ts)). Development only.
+- Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
+  [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 58 `src/*.ts`
+  modules assigned to a layer (14 were missing, among them the long-term,
+  report and service modules), Core `^0.25.0`, 18 suites / 159 tests, 32 gates,
+  243 packed files, the service flow's data path and the checks added with
+  Core 0.25.0. The evidence section names Core `898f2e54` and states that the
+  published Core 0.25.0 differs from a build of that commit in two source maps.
 
 ### Fixed
 
