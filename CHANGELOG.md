@@ -133,14 +133,20 @@ versions and are always listed first below.
   `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
   `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
   nothing in this dependency tree calls.
-- Enforce per-file branch-coverage gates for `verificationService.ts` (60%),
+- Enforce per-file branch-coverage gates for `verificationService.ts` (85%),
   `verificationServiceView.ts` (75%), `applicationCheckView.ts` (65%) and
   `verificationTexts.ts` (60%) in the Node run, 32 gates in all; the combined
-  run inherits them ([`vitest.config.ts`](vitest.config.ts)). Development only.
+  run inherits them ([`vitest.config.ts`](vitest.config.ts)). New tests in
+  [`tests/verificationService.test.ts`](tests/verificationService.test.ts)
+  cover an answer that carries no `service` endorsement (never a pass), time
+  services that fail (the signature result stays, with the reason), and the
+  transport's own words with and without a reason; branch coverage of the
+  service flow rises from 64% to 89%. The remaining branches are fallbacks no
+  public call reaches. Development only.
 - Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
   [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 58 `src/*.ts`
   modules assigned to a layer (14 were missing, among them the long-term,
-  report and service modules), Core `^0.25.0`, 18 suites / 159 tests, 32 gates,
+  report and service modules), Core `^0.25.0`, 18 suites / 163 tests, 32 gates,
   243 packed files, the service flow's data path and the checks added with
   Core 0.25.0. The evidence section names Core `898f2e54` and states that the
   published Core 0.25.0 differs from a build of that commit in two source maps.

@@ -236,6 +236,56 @@ describe('Verification service flow', () => {
         }));
         expect(result).toMatchObject({ outcome: 'endorsed', signature: 'verified', samePackage: true });
     });
+
+    test('never treats an answer without a service endorsement as a pass', async () => {
+        // The chain extends the bytes that were sent, but the only signature in it is an officer's:
+        // there is no answer of the service, so nothing about it may read as verified or refused.
+        const officerOnly = review.withEndorsement({ role: 'officer', statement: 'acknowledged',
+            authority: 'Eichamt' }, key(9)).exportFile('vepl').data;
+        const result = await submitForEndorsement(review, config(() =>
+            Promise.resolve({ outcome: 'answered', evidence: officerOnly })));
+        expect(result).toMatchObject({ outcome: 'failed', signature: 'missing', samePackage: true,
+            signedBy: null, claim: null, report: null, differences: [], truncated: false, reason: null });
+        // The chain is still adopted: it does extend what was sent, it just answers nothing.
+        expect(result.review?.chain?.endorsements).toBe(1);
+        expect(result.fingerprint).toBe(core.longTermKeyId(serviceKey.publicKey()));
+    });
+
+    test('keeps the result of the signature when the time services fail, and says why', async () => {
+        const failing: readonly [IVerificationServiceConfig['timeServices'], string][] = [
+            [() => { throw new Error('No time service configured'); }, 'No time service configured'],
+            [() => Promise.reject(new Error('Time service unreachable')), 'Time service unreachable'],
+            // A host adapter may throw something that is not an Error; its words are still shown.
+            // eslint-disable-next-line @typescript-eslint/only-throw-error
+            [() => { throw 'quorum not reachable'; }, 'quorum not reachable']
+        ];
+        for (const [services, reason] of failing) {
+            const result = await submitForEndorsement(review,
+                config(s => serviceReply(s.evidence), services ? { timeServices: services } : {}));
+            // The signature is checked independently of the time; a failed time check is never a pass either.
+            expect(result).toMatchObject({ outcome: 'endorsed', signature: 'verified', time: null, timeError: reason });
+        }
+    });
+
+    test('passes the words of the transport on, and only those', async () => {
+        const silent = await submitForEndorsement(review, config(() => Promise.resolve({ outcome: 'failed' })));
+        expect(silent).toMatchObject({ outcome: 'failed', review: null, reason: null });
+
+        // A service may add a note to its answer. It is shown as text and decides nothing:
+        // the outcome is still read from the signed claim.
+        const noted = await submitForEndorsement(review, config(async s => {
+            const reply = await serviceReply(s.evidence);
+            return { ...reply, reason: '<b>Replayed</b> with ChargyCore.NET' };
+        }));
+        expect(noted).toMatchObject({ outcome: 'endorsed', signature: 'verified',
+            reason: '<b>Replayed</b> with ChargyCore.NET' });
+    });
+
+    test('groups a fingerprint for reading and keeps an empty one empty', () => {
+        expect(fingerprintGroups('0123456789abcdef01')).toBe('01234567 89abcdef 01');
+        expect(fingerprintGroups('0123456789', 4)).toBe('0123 4567 89');
+        expect(fingerprintGroups('')).toBe('');
+    });
 });
 
 describe.each(['de-DE', 'en'])('service views (%s)', language => {
