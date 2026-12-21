@@ -19,6 +19,7 @@ export * from "@open-charging-cloud/chargy-core";
 export * from "./anchorKeyTrust.js";
 export * from "./anchorKeyTrustView.js";
 export * from "./browserFiles.js";
+export * from "./dccVerificationView.js";
 export * from "./domHelpers.js";
 export * from "./evLocalization.js";
 export * from "./evSessionPanel.js";

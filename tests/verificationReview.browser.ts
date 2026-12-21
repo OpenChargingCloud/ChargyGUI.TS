@@ -257,3 +257,37 @@ it('shows what will be signed before signing, then sends and checks the service 
     notice.remove();
     answer.remove();
 }, 20000);
+
+it('shows a v5 report with PTB DCC results in Chromium and links a reading to its DCC-backed balance', async () => {
+    const url = new URL('./fixtures/DCC/dc-overbilling-60kwh.report.json', import.meta.url);
+    const archived = VerificationReview.openReport(await (await fetch(url)).text());
+    // A laboratory name is free text in the certificate. Markup in it must reach the page as text.
+    const report = structuredClone(archived.report);
+    const meter = report.sessions[0]?.dccVerification?.meters[0];
+    if (!meter) throw new Error('Missing DCC meter');
+    const hostile = '<img src=x onerror="window.__dccInjected = true">Lab';
+    Object.assign(meter, { laboratoryName: hostile });
+    const review = VerificationReview.openReport(JSON.stringify(report));
+    const root = renderVerificationReview(review, document, { language: 'de' });
+    document.body.appendChild(root);
+    try {
+        expect(root.querySelector('img, script')).toBeNull();
+        expect(Reflect.get(window, '__dccInjected')).toBeUndefined();
+        expect(root.textContent).toContain(hostile);
+        const dcc = element(root, '.dccVerification', HTMLElement);
+        expect(dcc.getAttribute('data-state')).toBe('warning');
+        expect(dcc.querySelectorAll('.dccMeterCard')).toHaveLength(2);
+        expect(element(dcc, '.dccEnergyBalance', HTMLElement).getAttribute('data-decision')).toBe('nonConforming');
+        expect(root.textContent).toContain('SHA-256:' + (report.policy.dccTrustSha256 ?? 'missing'));
+
+        const traces = element(root, '.measurementTraces', HTMLDetailsElement);
+        traces.open = true;
+        await expect.poll(() => traces.querySelectorAll('details').length).toBe(5);
+        const row = element(traces, 'details', HTMLDetailsElement);
+        row.open = true;
+        await expect.poll(() => row.textContent).toContain('/sessions/0/dccVerification/balances/charge · nonConforming');
+        expect(row.textContent).toContain('DCC-gestützte Bilanz für diese Richtung');
+    } finally {
+        root.remove();
+    }
+});

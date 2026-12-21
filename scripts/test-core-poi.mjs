@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const parent = resolve(process.argv.slice(2).find(arg => arg !== '--browser') ?? join(root, '..'));
 const pins = [
     ['WWCP_POI.TS', '20fdabe290f28de873733608017d7a7d95504f7c', ['index.js']],
-    ['ChargyCore.TS', '05bc6a2beb08fd8191d5e6635a8583b91124cbd8', ['node/index.js', 'browser/index.js']]
+    ['ChargyCore.TS', 'f5b34cd5572879efa2ead4bae4e750ba1f603c4d', ['node/index.js', 'browser/index.js']]
 ];
 const artifacts = join(root, 'artifacts');
 mkdirSync(artifacts, { recursive: true });

@@ -158,7 +158,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: OpenChargingCloud/ChargyCore.TS
-          ref: 05bc6a2beb08fd8191d5e6635a8583b91124cbd8
+          ref: f5b34cd5572879efa2ead4bae4e750ba1f603c4d
           path: ChargyCore.TS
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

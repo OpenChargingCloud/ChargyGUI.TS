@@ -1,4 +1,5 @@
 import type { IMetrologicalBalance, IVerificationReportSession } from '@open-charging-cloud/chargy-core';
+import { declaredDCCDigest } from './dccVerificationView.js';
 import { resolveEVLabel, type IEVRenderOptions } from './evLocalization.js';
 
 export type EVMetrologicalBalance = IMetrologicalBalance;
@@ -27,7 +28,9 @@ export function renderEVBalanceView(balance: EVMetrologicalBalance, doc: Documen
     field('evBalanceDecision', label('evBalance_' + budget.decision));
     field('evBalanceReason', budget.reason);
     field('evBalanceClaim', calibration.declared === null ? null : label(calibration.declared ? 'evBalanceYes' : 'evBalanceNo'));
-    if (calibration.dccHash) field('DCC Hash', calibration.dccHash);
+    // Declared by the record, never checked here: Core reports their verification separately.
+    if (calibration.dccHash) field('evBalanceDccHash', declaredDCCDigest(calibration.dccHash));
+    if (calibration.dccUrl) field('evBalanceDccUrl', calibration.dccUrl);
     field('evBalanceCalibration', label('evBalance_' + calibration.verification));
     return root;
 }

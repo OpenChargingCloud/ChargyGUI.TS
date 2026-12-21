@@ -21,6 +21,7 @@ import type {
     IEVSessionVerificationResult
 } from "@open-charging-cloud/chargy-core";
 import { clearElement } from "./domHelpers.js";
+import { declaredDCCs, renderDCCVerificationView, renderUnverifiedDCCNotice } from "./dccVerificationView.js";
 import { resolveEVLabel, type IEVRenderOptions } from "./evLocalization.js";
 import {
     renderEVClockComparisonView,
@@ -127,6 +128,22 @@ export class EVSessionPanel {
                     this.options
                 )
             );
+        }
+
+        // 2b. PTB Digital Calibration Certificates (DCC v3.4.0 / mCBOR-DCC). Core checks them only
+        //     with a DCC trust policy; without one, name the declared certificates as unchecked.
+        if (verificationResult.dccVerification !== undefined) {
+            this.root.appendChild(
+                renderDCCVerificationView(
+                    verificationResult.dccVerification,
+                    doc,
+                    this.options
+                )
+            );
+        } else {
+            const claims = declaredDCCs(verificationResult);
+            if (claims.length > 0)
+                this.root.appendChild(renderUnverifiedDCCNotice(claims, doc, this.options));
         }
 
         // 3. EV measurement series

@@ -3,7 +3,7 @@ import * as gui from '@open-charging-cloud/chargy-gui';
 import type * as poi from '@open-charging-cloud/chargy-gui/wwcp-poi';
 
 type Contracts = [
-    gui.SessionDimensions, gui.EVMetrologicalBalance,
+    gui.SessionDimensions, gui.EVMetrologicalBalance, gui.ReportDCCVerification,
     gui.ReviewOptions, gui.ReviewTrust, gui.ReviewReplayOptions,
     gui.ReviewReport, gui.ReviewDecisionLog, gui.ReviewReplay,
     gui.LongTermReviewOptions, gui.LongTermAssessment,
@@ -15,7 +15,7 @@ type Contracts = [
 ];
 
 type Upstream = [
-    gui.ISessionVerificationDimensions, gui.IMetrologicalBalance,
+    gui.ISessionVerificationDimensions, gui.IMetrologicalBalance, gui.IVerificationReportDCC,
     gui.IEvidencePackageOptions, gui.IEvidencePackageTrust, gui.EvidenceReplayOptions,
     gui.IVerificationReport, gui.IVerificationDecisionLog, gui.IEvidenceReproduction,
     // The long-term review takes and returns both Core report generations (v3 with,
@@ -37,6 +37,10 @@ export const renderSession = (session: gui.IChargingSession | gui.IVerificationR
     gui.renderSessionVerificationView(session, doc);
 export const renderBalance = (report: gui.IVerificationReport, doc: Document) =>
     gui.renderReportEnergyBalances(report, 0, doc);
+export const renderDCC = (dcc: gui.DCCVerificationInput, doc: Document) =>
+    gui.renderDCCVerificationView(dcc, doc);
+export const renderReportDCC = (report: gui.IVerificationReport, doc: Document) =>
+    gui.renderReportDCCVerification(report, 0, doc);
 export const renderMeter = (binding: poi.VerifiedMeterKeyBinding | poi.HistoricalMeterKeyBinding): gui.MeterKeyProvenance => binding;
 export const verifiedReport = (review: gui.VerificationReview): gui.IVerificationReport => review.report;
 export const traceReadings = (review: gui.VerificationReview): readonly gui.MeasurementTrace[] => gui.measurementTraces(review, 0);

@@ -1,0 +1,21 @@
+{
+    "comment": [
+        "Provenance of the PTB DCC fixtures, checked by tests/fixtureProvenance.test.ts.",
+        "The inputs are copied unchanged from their source repository. The report is not copied:",
+        "the test builds it again from these inputs with the installed chargy-core and compares",
+        "the bytes, so it is evidence of what this Core build produces, not a claim about it.",
+        "After copying new inputs, regenerate this file instead of editing it."
+    ],
+    "sourceRepository": "ChargyCore.TS v0.26.0",
+    "sourceCommit": "f5b34cd",
+    "sourcePath": "tests/fixtures/DCC/dc-overbilling-60kwh",
+    "files": {
+        "dc-overbilling-60kwh/session.json": "e8e389fa024feeccf1ef44e335a5a1e4bb4a112825b1eca327f41676fe6fb947",
+        "dc-overbilling-60kwh/station-meter-dcc.xml": "7d562116c64db2821aba03ad2e38dcd8ef889fa1a573ca524457ec46d09d3dbb",
+        "dc-overbilling-60kwh/ev-inlet-meter-dcc.xml": "4be4aa46543dd1745047f0c2eab3ec9ef980274430ed4c7001814dcd6dd410cf",
+        "dc-overbilling-60kwh/dcc-trust-policy.json": "deae31bd9ab42808883e5a17dca6769f86dd3dd3262b84fe4aa7908b5a1c7c54"
+    },
+    "generated": [
+        "dc-overbilling-60kwh.report.json"
+    ]
+}

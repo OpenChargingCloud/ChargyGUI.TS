@@ -1,6 +1,7 @@
 import { applicationBuildDigest } from '@open-charging-cloud/chargy-core';
 import { clearElement, fieldsIn } from './domHelpers.js';
 import { renderSessionVerificationView } from './sessionVerificationView.js';
+import { renderReportDCCVerification } from './dccVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
 import { measurementTraces, type MeasurementTrace } from './measurementTrace.js';
 import type { IEVRenderOptions } from './evLocalization.js';
@@ -84,6 +85,8 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     item(t('rejected', 'Rejected inputs', 'Abgewiesene Eingaben'), String(report.invalidDataSetCount));
     item(heading, namedDigest('SHA-256', decisionLog.reportSha256));
     item(t('policy', 'Report policy', 'Berichtsrichtlinie'), namedDigest('SHA-256', report.policySha256));
+    if (report.policy.dccTrustSha256)
+        item(t('dccTrust', 'DCC trust policy', 'DCC-Vertrauensrichtlinie'), namedDigest('SHA-256', report.policy.dccTrustSha256));
     const signature = (state: VerificationReview['manifestSignature']): string =>
         state === 'verified' ? t('verified', 'Verified', 'Geprüft') : t('unsigned', 'Unsigned', 'Unsigniert');
     if (review.hasPackage) {
@@ -295,6 +298,9 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             sessionDimensions.totalEnergyPlausibility);
         field(t('balance', 'Station balance for this direction', 'Stationsbilanz für diese Richtung'),
             balance ? [trace.balancePointer, balance.budget.decision, balance.budget.reason].join(' · ') : null);
+        if (trace.dccBalance)
+            field(t('dccBalance', 'DCC-backed balance for this direction', 'DCC-gestützte Bilanz für diese Richtung'),
+                [trace.dccBalancePointer, trace.dccBalance.budget.decision, trace.dccBalance.budget.reason].join(' · '));
         field(t('rules', 'Related decisions', 'Zugehörige Entscheidungen'), trace.decisions);
     }
 
@@ -304,6 +310,8 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             t('session', 'Session', 'Ladevorgang') + ' ' + String(index + 1) + ' · ' + session.id;
         section.appendChild(renderSessionVerificationView(session, doc, options));
         if (session.energyBalances) section.appendChild(renderReportEnergyBalances(report, index, doc, options));
+        const dcc = renderReportDCCVerification(report, index, doc, options);
+        if (dcc.childNodes.length) section.appendChild(dcc);
         if (!session.measurements.some(series => series.readings.length)) return;
         const traces = section.appendChild(doc.createElement('details'));
         traces.className = 'measurementTraces';

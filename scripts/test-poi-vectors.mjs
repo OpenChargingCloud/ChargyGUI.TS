@@ -7,7 +7,8 @@ import { DOMImplementation } from '@oozcitak/dom';
 import { CoseAlgorithms, CoseCurves, CoseKey } from '@vanaheimr/cose';
 import { Chargy, MemoryPOIObservedHistory, POITrustService, createVerificationReport, createWWCPPOIEvidenceVerifier,
     evidenceForChargingSession, keyStatementURL, readSessionPOIEvidence, renderSessionVerificationView, sessionSourceDigest,
-    EVSessionPanel, renderReportEnergyBalances, VerificationReview, supportsVerificationEvidence,
+    EVSessionPanel, renderReportEnergyBalances, renderReportDCCVerification, collectDocumentPublicKeys,
+    VerificationReview, supportsVerificationEvidence,
     renderVerificationReview, serializeVerificationReport, reportValueAt, measurementTraces,
     reviewLongTermArchive, renderLongTermReview, supportsLongTermReview, longTermKeyId, createTimeRoundRequest,
     renderLongTermFailure,
@@ -173,7 +174,23 @@ if (process.argv[3]) {
             verifiers: [createWWCPPOIEvidenceVerifier(policy)] }
     });
     const decode = file => new TextDecoder().decode(file.data);
-    for (const [i, report] of [energy, v2, v3, v4].entries()) {
+    // Report v5: the PTB DCC scenario of Core's own fixtures, with the trust policy chosen here.
+    const dcc = 'DCC/dc-overbilling-60kwh/';
+    const dccInputs = ['session.json', 'station-meter-dcc.xml', 'ev-inlet-meter-dcc.xml'].map(name =>
+        ({ name, type: name.endsWith('.xml') ? 'application/xml' : 'application/json', data: sample(dcc + name)[0].data }));
+    const v5 = await createVerificationReport(dccInputs, {
+        validationRules: { chargingSession: { energyBalance: { tolerance: '1.2 kWh', coverageFactor: '2', unlistedCorrelations: 'independent' } } },
+        evPublicKeys: collectDocumentPublicKeys(JSON.parse(dccInputs[0].data)),
+        dccTrust: JSON.parse(sample(dcc + 'dcc-trust-policy.json')[0].data)
+    });
+    assert.match(v5.policy.dccTrustSha256, /^[0-9a-f]{64}$/u);
+    assert.equal(v5.sessions[0].dccVerification.balances.charge.budget.decision, 'nonConforming');
+    const dccView = renderReportDCCVerification(v5, 0, doc, { language: 'de' });
+    assert.match(dccView.textContent, /Digitale Kalibrierscheine/);
+    assert.match(dccView.textContent, /Hybrid Post-Quanten und klassisch/);
+    assert.match(dccView.textContent, /Nicht konform/);
+    assert.equal(renderReportDCCVerification(v4, 0, doc).childNodes.length, 0);
+    for (const [i, report] of [energy, v2, v3, v4, v5].entries()) {
         assert.ok(report['@context'].endsWith('/v' + (i + 1)));
         const review = VerificationReview.openReport(serializeVerificationReport(report));
         const traces = measurementTraces(review, 0);
@@ -186,6 +203,12 @@ if (process.argv[3]) {
                 assert.equal(trace.keyDocument.documentSha256, trace.reading.ocmf.documentSha256);
             }
             if (i === 3) assert.equal(trace.balance, review.report.sessions[0].energyBalances.charge);
+            if (i === 4) {
+                assert.equal(trace.dccBalance, review.report.sessions[0].dccVerification.balances.charge);
+                assert.equal(trace.dccBalancePointer, '/sessions/0/dccVerification/balances/charge');
+                assert.ok(trace.decisions.some(d => d.ruleId === 'Metrology.EnergyBalance'
+                    && d.evidence.includes('/policy/dccTrustSha256')));
+            } else assert.equal(trace.dccBalance, null);
         }
         const json = decode(review.exportFile('report'));
         const log = decode(review.exportFile('decisions'));
@@ -242,7 +265,7 @@ if (process.argv[3]) {
     replay.onclick();
     for (let n = 0; replay.disabled && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.match(actions.textContent, /Reproduced/);
-    console.log('Verified reports v1–v4, decision references, JSON/mCBOR and VEP replay');
+    console.log('Verified reports v1–v5 (v5 with PTB DCC), decision references, JSON/mCBOR and VEP replay');
 
     assert.equal(supportsLongTermReview(), true);
     const [producer, a, b] = [3, 4, 5].map(n => CoseKey.fromPrivateScalar(CoseCurves.P384,

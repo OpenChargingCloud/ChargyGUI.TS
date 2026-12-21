@@ -3,6 +3,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { collectDocumentPublicKeys, createVerificationReport, serializeVerificationReport,
+    type IChargeTransparencyRecord, type IDCCTrustPolicy } from '@open-charging-cloud/chargy-core';
 import { VerificationReview } from '../src/verificationEvidence.js';
 
 /**
@@ -89,6 +91,51 @@ describe('verification report fixture provenance', () => {
         else
             expect(open().hasPackage).toBe(true);
 
+    });
+
+});
+
+/**
+ * The PTB DCC inputs are copied from ChargyCore.TS; the v5 report next to them is not. It is
+ * rebuilt here from exactly those inputs with the installed Core, and must come out byte for
+ * byte, so the archived report the compatibility test pins is a product of this build.
+ */
+describe('PTB DCC fixture provenance', () => {
+
+    const dcc = fileURLToPath(new URL('./fixtures/DCC/', import.meta.url));
+    const source = JSON.parse(readFileSync(join(dcc, 'SOURCE.json'), 'utf8')) as {
+        readonly sourceCommit: string; readonly files: Readonly<Record<string, string>>; readonly generated: readonly string[];
+    };
+    const relativeFiles = filesUnder(dcc).map(file => relative(dcc, file).split(sep).join(posix.sep));
+
+    test('the inputs are the unchanged copy SOURCE.json describes, and nothing else lies there', () => {
+        expect(relativeFiles.filter(name => name !== 'SOURCE.json').sort())
+            .toEqual([...Object.keys(source.files), ...source.generated].sort());
+        for (const [ name, digest ] of Object.entries(source.files))
+            expect(sha256(readFileSync(join(dcc, name))), name + ' was edited or replaced').toBe(digest);
+        expect(source.sourceCommit).toMatch(/^[0-9a-f]{7,64}$/u);
+    });
+
+    test('the installed chargy-core rebuilds the archived v5 report from them byte for byte', async () => {
+        const scenario = 'dc-overbilling-60kwh';
+        const input = (name: string): Uint8Array => Uint8Array.from(readFileSync(join(dcc, scenario, name)));
+        const text = (name: string): string => readFileSync(join(dcc, scenario, name), 'utf8');
+        const report = await createVerificationReport([
+            { name: 'session.json', type: 'application/json', data: input('session.json') },
+            { name: 'station-meter-dcc.xml', type: 'application/xml', data: input('station-meter-dcc.xml') },
+            { name: 'ev-inlet-meter-dcc.xml', type: 'application/xml', data: input('ev-inlet-meter-dcc.xml') }
+        ], {
+            validationRules: { chargingSession: { energyBalance: {
+                tolerance: '1.2 kWh', coverageFactor: '2', unlistedCorrelations: 'independent' } } },
+            evPublicKeys: collectDocumentPublicKeys(JSON.parse(text('session.json')) as IChargeTransparencyRecord),
+            dccTrust: JSON.parse(text('dcc-trust-policy.json')) as IDCCTrustPolicy
+        });
+        expect(report.software.version).toBe(corePackage.version);
+        expect(serializeVerificationReport(report) + '\n',
+               'Rebuild the report from the copied inputs instead of editing it')
+            .toBe(readFileSync(join(dcc, scenario + '.report.json'), 'utf8'));
+        for (const item of report.inputs)
+            expect(item.sha256).toBe(source.files[scenario + '/' + item.name]);
     });
 
 });

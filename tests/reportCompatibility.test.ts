@@ -12,7 +12,8 @@ it.each([
     [1, 'ptb.json', '4e283c9ebe2e8a1e5c3cadf451ce38767557416cd9858c6e31f8c06000de4d08'],
     [2, 'historical.report.json', '479eab25a99ab86d623b941213533378a0540ab825bde814a67eff0b8031d498'],
     [3, 'historical.embedded.report.json', 'c4edaf9899a54091d0bc94fc70b16f9677f692671b9a10e3c029da97a7e0b1b7'],
-    [4, 'ev.report.json', '1d459e629cbe1cbc0d17d4f12c651990610ed617bd7b9e621b90a106c4e34752']
+    [4, 'ev.report.json', '1d459e629cbe1cbc0d17d4f12c651990610ed617bd7b9e621b90a106c4e34752'],
+    [5, 'DCC/dc-overbilling-60kwh.report.json', '4e27bf22b75cebb8eea159e95eacb98f3176cfb45c93b0daf068339e9e124fe3']
 ] as const)('preserves the archived v%i report digest, JSON, mCBOR and decision pointers', (version, file, digest) => {
     const review = open(file);
     expect(review.report['@context']).toMatch('/v' + String(version));
@@ -43,10 +44,18 @@ it.each([
             expect(trace.keyDocument).toBeNull();
             expect(trace.keyAssociation).toBe('missing');
         }
-        if (version === 4) {
+        if (version === 4 || version === 5) {
             expect(trace.balance?.budget.decision).toBe('notEvaluated');
             expect(trace.decisions.some(d => d.ruleId === 'Metrology.EnergyBalance')).toBe(true);
         } else expect(trace.balance).toBeNull();
+        if (version === 5) {
+            expect(trace.dccBalance?.budget.decision).toBe('nonConforming');
+            expect(trace.dccBalancePointer).toBe('/sessions/0/dccVerification/balances/charge');
+            expect(reportValueAt(review.report, trace.dccBalancePointer ?? '')).toBe(trace.dccBalance);
+        } else {
+            expect(trace.dccBalance).toBeNull();
+            expect(trace.dccBalancePointer).toBeNull();
+        }
     }
     if (version === 1) {
         const original = readFileSync('tests/fixtures/ptb.mcbor');

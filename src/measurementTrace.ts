@@ -21,6 +21,8 @@ export interface MeasurementTrace {
     readonly sessionDimensions: Session['dimensions'];
     readonly balance: NonNullable<Session['energyBalances']>['charge'];
     readonly balancePointer: string | null;
+    readonly dccBalance: NonNullable<Session['dccVerification']>['balances']['charge'];
+    readonly dccBalancePointer: string | null;
     readonly decisions: readonly Decision[];
 }
 
@@ -62,6 +64,9 @@ export function measurementTraces(review: VerificationReview, sessionIndex: numb
         const candidate = direction && session.energyBalances?.[direction];
         const balance = candidate && meterId && candidate.stationMeterId === meterId ? candidate : null;
         const balancePointer = balance && direction ? base + '/energyBalances/' + direction : null;
+        const dccCandidate = direction && session.dccVerification?.balances[direction];
+        const dccBalance = dccCandidate && meterId && dccCandidate.stationMeterId === meterId ? dccCandidate : null;
+        const dccBalancePointer = dccBalance && direction ? base + '/dccVerification/balances/' + direction : null;
         series.readings.forEach((reading, number) => {
             const pointer = path + '/readings/' + String(number);
             const match = reading.ocmf ? documents.get(reading.ocmf.documentSha256) : undefined;
@@ -72,12 +77,12 @@ export function measurementTraces(review: VerificationReview, sessionIndex: numb
                 ? [...new Set(match.check.sources.flatMap(source => proofs.get(source.commitId) ?? []))]
                 : [];
             const links = [pointer, keyPointer, ...proofPointers, base + '/dimensions/signature', base + '/dimensions/keyTrust',
-                path + '/direction', base + '/dimensions/totalEnergyPlausibility', balancePointer];
+                path + '/direction', base + '/dimensions/totalEnergyPlausibility', balancePointer, dccBalancePointer];
             result.push({
                 reportSha256: review.decisionLog.reportSha256, pointer, meterId, obis, direction, reading,
                 keyAssociation: match === undefined ? 'missing' : match === null ? 'ambiguous' : consistent ? 'matched' : 'inconsistent',
                 keyDocument: consistent ? match.check : null, keyPointer, proofPointers,
-                sessionDimensions: dimensions, balance, balancePointer,
+                sessionDimensions: dimensions, balance, balancePointer, dccBalance, dccBalancePointer,
                 decisions: [...new Set(links.flatMap(link => link ? decisions.get(link) ?? [] : []))]
             });
         });

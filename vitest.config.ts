@@ -56,7 +56,8 @@ export default defineConfig({
         "src/verificationServiceView.ts":  { branches: 75 },
         "src/applicationCheckView.ts":     { branches: 65 },
         "src/verificationTexts.ts":        { branches: 60 },
-        "src/measurementTrace.ts":         { branches: 85 }
+        "src/measurementTrace.ts":         { branches: 85 },
+        "src/dccVerificationView.ts":      { branches: 90 }
       }
     }
   }
