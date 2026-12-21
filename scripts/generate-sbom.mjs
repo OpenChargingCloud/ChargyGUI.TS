@@ -1,21 +1,32 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 let outDirArg = null;
+let consumerDir = null;
 for (let i = 2; i < process.argv.length; i++) {
     if (process.argv[i] === "--out-dir" && process.argv[i + 1]) {
         outDirArg = path.resolve(process.argv[i + 1]);
         i++;
+    } else if (process.argv[i] === "--consumer-dir" && process.argv[i + 1]) {
+        consumerDir = path.resolve(process.argv[++i]);
+    } else {
+        throw new Error("Expected --out-dir or --consumer-dir followed by a directory");
     }
 }
-const artifactsDir = outDirArg ?? path.join(rootDir, "artifacts");
+const artifactsDir = outDirArg ?? path.join(rootDir, "artifacts", consumerDir ? "consumer" : "");
 
-const pkg  = JSON.parse(readFileSync(path.join(rootDir, "package.json"), "utf8"));
-const lock = JSON.parse(readFileSync(path.join(rootDir, "package-lock.json"), "utf8"));
+const release = JSON.parse(readFileSync(path.join(rootDir, "package.json"), "utf8"));
+const packagePath = consumerDir ? "node_modules/" + release.name : "";
+const pkg = consumerDir
+    ? JSON.parse(readFileSync(path.join(consumerDir, packagePath, "package.json"), "utf8"))
+    : release;
+if (pkg.name !== release.name || pkg.version !== release.version) throw new Error("Consumer package identity mismatch");
+const lock = JSON.parse(readFileSync(path.join(consumerDir ?? rootDir, "package-lock.json"), "utf8"));
 
 function encodePurlName(name) {
     if (name.startsWith("@")) {
@@ -53,6 +64,23 @@ function spdxId(name, version) {
 }
 
 const packagesMap = lock.packages ?? {};
+if (consumerDir) {
+    // npm records optional packages for other platforms too. Report only physical installs.
+    // Keep the original paths so nested versions and hoisted peers still resolve correctly.
+    for (const [location, meta] of Object.entries(packagesMap)) {
+        if (!location) continue;
+        if (!location.startsWith("node_modules/") || location.includes("..") || meta.link)
+            throw new Error("Unexpected consumer install path " + location);
+        const file = path.join(consumerDir, location, "package.json");
+        if (!existsSync(file)) {
+            delete packagesMap[location];
+            continue;
+        }
+        const installed = JSON.parse(readFileSync(file, "utf8"));
+        if (installed.version !== meta.version || installed.name !== (meta.name ?? location.replace(/^.*node_modules\//, "")))
+            throw new Error("Consumer lockfile differs from installation at " + location);
+    }
+}
 
 /**
  * Resolves a lockfile entry, dereferencing local workspace/file links when present.
@@ -136,10 +164,12 @@ function enqueue(pkgPath, optional) {
 }
 
 for (const dep of Object.keys(pkg.dependencies ?? {}).sort()) {
-    enqueue(resolveLockPackagePath("", dep), false);
+    const target = resolveLockPackagePath(packagePath, dep);
+    if (!target) throw new Error("Missing required root dependency " + dep);
+    enqueue(target, false);
 }
 for (const dep of Object.keys(pkg.optionalDependencies ?? {}).sort()) {
-    enqueue(resolveLockPackagePath("", dep), true);
+    enqueue(resolveLockPackagePath(packagePath, dep), true);
 }
 
 while (queue.length > 0) {
@@ -183,6 +213,7 @@ for (const entry of runtimeEntries.sort((a, b) => a.pkgPath.localeCompare(b.pkgP
     if (!existing) {
         deduped.set(key, entry);
     } else {
+        assert.deepEqual(existing.hashes, entry.hashes, "Integrity mismatch for duplicate " + key);
         if (existing.optional && !entry.optional) {
             existing.optional = false;
         }
@@ -220,7 +251,7 @@ const timestamp = epochSeconds !== null
     : "1970-01-01T00:00:00.000Z";
 
 function resolveRootRef(depName) {
-    const depPath = resolveLockPackagePath("", depName);
+    const depPath = resolveLockPackagePath(packagePath, depName);
     if (!depPath || !reachable.has(depPath)) return null;
     const { meta: depMeta } = dereferenceLockMeta(depPath);
     const resolvedName = depMeta.name ?? depPath.replace(/^.*node_modules\//, "");
@@ -269,7 +300,8 @@ const cdxDependencies = [
     }))
 ];
 
-const contentSeed = JSON.stringify({ rootPurl, components: cdxComponents.map(c => c["bom-ref"]) });
+const contentSeed = JSON.stringify({ rootPurl, components: cdxComponents.map(c => c["bom-ref"]),
+    ...(consumerDir ? { scope: "installed-consumer", dependencies: cdxDependencies } : {}) });
 
 const cyclonedx = {
     $schema:      "http://cyclonedx.org/schema/bom-1.6.schema.json",

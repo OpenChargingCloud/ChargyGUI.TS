@@ -120,6 +120,87 @@ it('serializes host actions, recovers from save errors and replays with the curr
     expect(root.textContent).toContain('Different');
 }, 15000);
 
+it('invalidates a prior replay on settings or verification failure and signs only the latest completed attempt', async () => {
+    const review = await fixture();
+    const contexts: ReviewSigningContext[] = [];
+    let mode = 'match';
+    const root = renderVerificationReview(review, document, {
+        language: 'de',
+        replayOptions: () => {
+            if (mode === 'settings') throw new Error('Policy unavailable');
+            const trust = { allowUnsigned: true };
+            if (mode === 'pin') return { trust, approvedPolicySha256: '0'.repeat(64) };
+            if (mode === 'different') return { trust, verification: { validationRules: { chargingSession: {
+                totalEnergy: { rule: ['>', '10', 'kWh'], level: WarningLevel.low }
+            } } } };
+            return { trust };
+        },
+        endorse: context => { contexts.push(context); return Promise.resolve(undefined); },
+        onChange: () => { throw new Error('A cancelled preview must not change the review'); }
+    });
+    async function run(action: string): Promise<void> {
+        const button = element(root, '[data-action="' + action + '"]', HTMLButtonElement);
+        button.click();
+        await expect.poll(() => button.disabled).toBe(false);
+    }
+    for (const failure of ['settings', 'pin']) {
+        mode = 'match';
+        await run('replay');
+        await run('endorse');
+        expect(contexts.at(-1)?.replay?.reproduced).toBe(true);
+        mode = failure;
+        await run('replay');
+        await run('endorse');
+        expect(root.textContent).toContain('nur eine Empfangsbestätigung');
+        expect(contexts.at(-1)).toMatchObject({ statement: 'acknowledged', replay: null });
+        expect(contexts.at(-1)?.preview({ role: 'officer' }).statement).toBe('acknowledged');
+    }
+    mode = 'different';
+    await run('replay');
+    await run('endorse');
+    expect(root.textContent).not.toContain('nur eine Empfangsbestätigung');
+    expect(contexts.at(-1)).toMatchObject({ statement: 'replayed', replay: { reproduced: false } });
+}, 15000);
+
+it('recovers both service choices after host failures and keeps a successful choice locked', async () => {
+    const submission = verificationSubmission(await fixture());
+    const config = { operator: 'Test', purpose: 'Independent replay', fingerprint: 'a'.repeat(64) };
+    for (const language of ['de', 'en']) {
+        let attempts = 0, declines = 0;
+        const notice = renderVerificationSubmissionNotice(submission, config, document, {
+            language,
+            onSubmit: () => {
+                attempts++;
+                if (attempts === 1) return Promise.reject(new Error('private service details'));
+                if (attempts === 2) return Promise.reject(new DOMException('late', 'TimeoutError'));
+                return Promise.resolve();
+            },
+            onDecline: () => { declines++; throw new DOMException('cancelled', 'AbortError'); }
+        });
+        const submit = element(notice, '[data-action=submit]', HTMLButtonElement);
+        const decline = element(notice, '[data-action=decline]', HTMLButtonElement);
+        const status = element(notice, '[role=status]', HTMLElement);
+        submit.click();
+        expect(decline.disabled).toBe(true);
+        decline.click();
+        await expect.poll(() => submit.disabled).toBe(false);
+        expect(declines).toBe(0);
+        expect(status.textContent).toContain(language === 'de' ? 'fehlgeschlagen' : 'failed');
+        expect(notice.textContent).not.toContain('private service details');
+        decline.click();
+        expect(status.textContent).toContain(language === 'de' ? 'abgebrochen' : 'cancelled');
+        submit.click();
+        await expect.poll(() => decline.disabled).toBe(false);
+        expect(status.textContent).toContain(language === 'de' ? 'Zeitüberschreitung' : 'Timed out');
+        submit.click();
+        await Promise.resolve();
+        expect(status.textContent).toBe('');
+        expect(submit.disabled && decline.disabled).toBe(true);
+        submit.click();
+        expect([attempts, declines]).toEqual([3, 1]);
+    }
+});
+
 it('signs after a replay, states a missing replay explicitly and adds a timestamp only through the host', async () => {
     const key = (n: number): CoseKey => CoseKey.fromPrivateScalar(CoseCurves.P384, new Uint8Array(48).fill(n), { algorithm: CoseAlgorithms.ES384 });
     const officer = key(9), clock = key(4);

@@ -11,6 +11,9 @@ versions and are always listed first below.
 
 ### Added
 
+- The isolated tarball check now produces CycloneDX and SPDX inventories of
+  the installed consumer, verifies them against npm and publishes the dependency
+  differences from the release lockfile in the CI artifact.
 - **Verification report with software identity, signatures and timestamps**
   ([`src/verificationEvidence.ts`](src/verificationEvidence.ts),
   [`src/verificationReviewView.ts`](src/verificationReviewView.ts)). Requires
@@ -175,6 +178,7 @@ versions and are always listed first below.
 
 ### Changed
 
+- **BREAKING** — Require Node.js 24.0.0 or later. Both CI workflows now run on Node 24 and 26.
 - **BREAKING (via `@open-charging-cloud/chargy-core` 0.26.0, `^0.26.0`,
   re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
   0.26.0 or later within 0.26.** ChargyCore 0.26.0 adds PTB Digital Calibration
@@ -192,8 +196,10 @@ versions and are always listed first below.
   v3 and v4**, so `reviewLongTermArchive` also assesses a package without a
   manifest signature. A caller that reads `assessment.manifest` has to handle
   `null`.
+- Build with TypeScript 7.1.2 and retain TypeScript 6.0.3 for typescript-eslint 8.77.0.
+  Update globals to 17.15.1, rimraf to 6.1.6 and transitive development dependencies.
 - Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1,
-  and lock Vitest's Vite at 8.4.4 (development only; Vite accepts `~1.5.0`, so
+  and lock Vitest's Vite at 8.4.5 (development only; Vite accepts `~1.5.0`, so
   one Rolldown copy remains).
   `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
   `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
@@ -221,8 +227,8 @@ versions and are always listed first below.
 - Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
   [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 59 `src/*.ts`
   modules assigned to a layer (including `dccVerificationView.ts` and the
-  long-term, report and service modules), Core `^0.26.0`, 19 suites / 180 Node
-  (189 combined) tests, 33 gates, 247 packed files, 33 installed runtime
+  long-term, report and service modules), Core `^0.26.0`, 19 suites / 182 Node
+  (193 combined) tests, 33 gates, 247 packed files, 33 installed runtime
   packages (54 edges), report v5 compatibility, the service flow's data path
   and the checks added with Core 0.25–0.26. The evidence section names Core
   `f5b34cd5` (`v0.26.0`), whose npm release a clean build of the tag reproduces
@@ -230,6 +236,11 @@ versions and are always listed first below.
 
 ### Fixed
 
+- A failed replay or settings request clears the previous result. The next
+  endorsement can only acknowledge receipt until another replay completes.
+- The service notice handles thrown errors and rejected promises from either
+  action, reports cancellation and timeout separately and allows a new choice
+  without automatically resending the package.
 - The packed consumer contract ([`scripts/consumer-contracts.mts`](scripts/consumer-contracts.mts))
   expects the long-term options and report as the union of Core's v3 and v4, as
   `LongTermReviewOptions` and `LongTermAssessment` now are. Before, it still

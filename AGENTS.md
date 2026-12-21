@@ -58,8 +58,9 @@ The Chargy stack is split into three distinct architectural layers:
 
 ## 3. TypeScript, ESLint & Packaging Rules
 
+- Use Node.js 24.0.0 or later. CI covers Node 24 and 26.
 - **Dual-Compiler Setup (`scripts/tsc.mjs`):**
-  - `npm run typecheck` and `npm run build` invoke native TypeScript 7 (`typescript7`, `npm:typescript@7.0.2`) via `scripts/tsc.mjs`, while `typescript@6.0.3` remains installed for `typescript-eslint`. Do not remove either until `typescript-eslint` supports TS 7 natively.
+  - `npm run typecheck` and `npm run build` invoke native TypeScript 7 (`typescript7`, `npm:typescript@7.1.2`) via `scripts/tsc.mjs`, while `typescript@6.0.3` remains installed for `typescript-eslint`. Do not remove either until `typescript-eslint` supports TS 7 natively.
 - **Strict Compiler Settings (`tsconfig.json`, `tsconfig.build.json`):**
   - `strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`.
   - `tsconfig.build.json` enforces `"inlineSources": true` (embedding `sourcesContent` in every `dist/*.js.map` so downstream bundlers like webpack/Electron get zero `source-map-loader` warnings) and `"newLine": "lf"` (required for cross-OS byte-identical builds).

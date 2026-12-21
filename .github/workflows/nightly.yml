@@ -23,8 +23,8 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node: '22.18'
-            leg: ubuntu-node-22.18
+            node: '24'
+            leg: ubuntu-node-24
           - os: ubuntu-latest
             node: '26'
             leg: ubuntu-node-26
@@ -101,9 +101,13 @@ jobs:
             const render = (file, title) => {
               let report;
               try { report = JSON.parse(fs.readFileSync(file, "utf8")); }
-              catch { return `### ${title}\n\nCould not be read.\n`; }
-              const counts = report.metadata?.vulnerabilities ?? {};
-              const rows   = Object.values(report.vulnerabilities ?? {})
+              catch { report = null; }
+              const counts = report?.metadata?.vulnerabilities;
+              if (report?.error || !Number.isInteger(counts?.total) || !report.vulnerabilities) {
+                process.exitCode = 1;
+                return `### ${title}\n\nAudit unavailable. Check the log and uploaded JSON.\n`;
+              }
+              const rows   = Object.values(report.vulnerabilities)
                                    .map(v => `| \`${v.name}\` | ${v.severity} | ${v.fixAvailable ? "yes" : "**no**"} |`);
               return `### ${title}\n\n`
                    + `critical ${counts.critical ?? 0} · high ${counts.high ?? 0} · `

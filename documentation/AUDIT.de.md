@@ -15,8 +15,8 @@ Dieses Dokument ist der zentrale technische Audit-Leitfaden für die Bibliothek 
 | Paketname | `@open-charging-cloud/chargy-gui` |
 | Aktuelle Version | `0.8.1` (siehe [`package.json`](../package.json)) |
 | Lizenz | `AGPL-3.0-only` ([`LICENSE`](../LICENSE)) |
-| Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 22.18` (Build & Tests) |
-| Sprache / Build | TypeScript 7.0.2 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (TypeScript 6.0.3, `--max-warnings=0`) |
+| Ziel-Laufzeiten | Browser-DOM (WebApp, Electron Renderer, Cordova WebView) & Node.js `>= 24.0.0` (Build & Tests) |
+| Sprache / Build | TypeScript 7.1.2 (`strict: true`, `exactOptionalPropertyTypes: true`, `noUncheckedIndexedAccess: true`, `noImplicitOverride: true`), `tsc` (ESM + `.d.ts` + Inline-Source-Maps), ESLint `strictTypeChecked` (TypeScript 6.0.3, `--max-warnings=0`) |
 | Kern-Abhängigkeiten | `@open-charging-cloud/chargy-core@^0.26.0` (Schicht 1 — 100 % DOM-freier eichrechtlicher Prüfkern), `@open-charging-cloud/wwcp-poi@^0.8.0` (Single-Instance POI-Verifikation), `@noble/hashes@^2.5.0` (HMAC-SHA-256) |
 | Sicherheitsrichtlinie | [`SECURITY.md`](../SECURITY.md) (GitHub Private Vulnerability Reporting + PGP `0xC6CBE6A4`) |
 
@@ -192,7 +192,7 @@ Ladeinfrastrukturbetreiber (CPOs), Stadtwerke und Energieversorger fallen im Sek
 |---|---|---|
 | **Art. 21 Abs. 2 lit. d — Sicherheit der Lieferkette** | Nachvollziehbarkeit von Komponenten, Drittbibliotheken, Build-Integrität und CI-Härtung bei Zulieferern | Deterministische & **offline schema-validierte CycloneDX-1.6- & SPDX-2.3-SBOMs**, lockfile-gepinnte Abhängigkeiten (`package-lock.json`), Cross-OS byte-identische Builds über Linux, Windows und macOS (`SHA512SUMS.txt`, `TARBALL-SHA512SUMS.txt`, `.tgz`), Packed-Consumer-Verifikation (`npm run test:consumer`), Commit-SHA-gepinnte GitHub Actions mit `permissions: { contents: read }`, täglicher/CI-geprüfter `npm audit` |
 | **Art. 21 Abs. 2 lit. e — Sicherheit bei Erwerb, Entwicklung & Wartung inkl. Schwachstellenmanagement** | Geordneter Prozess für Schwachstellenmeldungen, Patches und sichere Entwicklung | [`SECURITY.md`](../SECURITY.md) (Private Vulnerability Reporting + PGP `0xC6CBE6A4`), strikte statische Analyse (`tsc`, `eslint --max-warnings=0`), dokumentierte Änderungsklassifizierung & PTB-Freeze-Regeln (Abschnitt 8), lückenloses [`CHANGELOG.md`](../CHANGELOG.md) |
-| **Art. 21 Abs. 2 lit. f — Bewertung der Wirksamkeit von Risikomanagementmaßnahmen** | Kontinuierliche, reproduzierbare technische Verifikation statt bloßer Papierkonzepte | Automatisierte CI-Prüfung über Ubuntu, Windows & macOS: 19 Vitest-Suites (180 Tests inkl. XSS-/SSRF-/Concurrency-/Integritäts-Audit auf `src/` & `dist/`), **33 erzwungene Per-File-Branch-Coverage-Gates** (`npm run test:coverage`), strikter Packed-Consumer-Test (`npm run test:consumer`), Headless-Chromium-Migrationstest gegen kompiliertes `dist/`, täglicher Nightly-Lauf mit Floating-Dependency-Check & Audit-Report |
+| **Art. 21 Abs. 2 lit. f — Bewertung der Wirksamkeit von Risikomanagementmaßnahmen** | Kontinuierliche, reproduzierbare technische Verifikation statt bloßer Papierkonzepte | Automatisierte CI-Prüfung über Ubuntu, Windows & macOS: 19 Vitest-Suites (182 Tests inkl. XSS-/SSRF-/Concurrency-/Integritäts-Audit auf `src/` & `dist/`), **33 erzwungene Per-File-Branch-Coverage-Gates** (`npm run test:coverage`), strikter Packed-Consumer-Test (`npm run test:consumer`), Headless-Chromium-Migrationstest gegen kompiliertes `dist/`, täglicher Nightly-Lauf mit Floating-Dependency-Check & Audit-Report |
 | **Art. 21 Abs. 2 lit. h — Konzepte und Verfahren für Kryptografie und Verschlüsselung** | Transparenz über eingesetzte kryptografische Verfahren, Transportverschlüsselung und Post-Quantum-Readiness | Vollständiges Kryptografie-Inventar (Abschnitt 6): erzwungenes `https:`/`wss:` per Default, `HMAC-SHA-256` mit 256-Bit-CSPRNG-Salt im TOFU-Store, `SHA-256`-Content-Integrität; delegierte Verifikation an `@open-charging-cloud/chargy-core` (inkl. FIPS-204-ML-DSA-Migrationspfad) und `@open-charging-cloud/wwcp-poi` |
 | **Art. 23 — Berichtspflichten bei Sicherheitsvorfällen (24h / 72h / 1 Monat)** | Betreiber müssen erhebliche Vorfälle fristgerecht an das BSI melden können | Vertrauliche Erstkoordination über [`SECURITY.md`](../SECURITY.md) und GitHub Security Advisories mit eindeutigen betroffenen Versionsbereichen (derzeit `< 0.8.0`, siehe [`SECURITY.md`](../SECURITY.md)), sodass integrierende Betreiber ihre Betroffenheitsanalyse innerhalb der 24h-/72h-Frist durchführen können |
 
@@ -286,8 +286,8 @@ Zähler und Richtung. Sie bescheinigt keinen einzelnen Messwert. Die Ansicht
 lädt Details beim Aufklappen und trennt das Schlüsselvertrauen der Sitzung
 vom Signaturergebnis.
 
-`npm run test:coverage:combined` führt die V8-Abdeckung von 180 Node- und
-neun Chromium-Tests zusammen. Zusätzlich zu den 33 Node-Schwellen gelten
+`npm run test:coverage:combined` führt die V8-Abdeckung von 182 Node- und
+elf Chromium-Tests zusammen. Zusätzlich zu den 33 Node-Schwellen gelten
 Mindestwerte für die Zweigabdeckung von TrustStore (50 %), Live-POI (65 %),
 Berichtsansicht (75 %), Messwertnachweisen (80 %) und der Evidenz-API
 (90 %). Separate Pakettests
@@ -301,6 +301,16 @@ prüft ESM-Importe, eine gemeinsame POI-Installation und die Typverträge mit
 TypeScript 6 und 7. Die Registry kann andere zulässige Versionen auflösen
 als das Lockfile des Builds.
 
+Derselbe Job veröffentlicht unter `artifacts/consumer/` die Dateien
+`sbom.cdx.json`, `sbom.spdx.json`, `installed-tree.json` und
+`dependency-diff.json`. Beide Inventare müssen die Schemaprüfung bestehen
+und dem installierten npm-Graphen entsprechen. Der Vergleich dokumentiert
+SHA-512 des Tarballs, SHA-256 des Release-Lockfiles, Plattform, Architektur
+und Node-Version. Er unterscheidet hinzugekommene und entfallene Pakete
+und Kanten, fehlende optionale Pakete und parallele Versionen.
+Abweichende Integritätshashes für dieselbe Paketidentität lassen die Prüfung
+fehlschlagen. Siehe [Vergleichstests](../scripts/consumer-dependencies.test.mjs).
+
 ### 5.5 Softwareidentität, Signaturen und Zeitstempel
 
 Seit ChargyCore 0.24.0 zeigt die [Berichtsansicht](../src/verificationReviewView.ts)
@@ -313,7 +323,8 @@ und reicht Entscheidungen des Hosts weiter.
 | Softwareidentität als Behauptung gekennzeichnet | [`tests/verificationEndorsements.test.ts`](../tests/verificationEndorsements.test.ts): Name, Version, Komponenten und ausgelieferte Dateien mit dem Hinweis, dass sie weder den Build noch seine Unversehrtheit belegen. |
 | Behauptete und unabhängige Zeit getrennt | Derselbe Test: Die Erstellungszeit ist als behauptet gekennzeichnet. Ohne Zeitstempel sagt die Ansicht, dass kein unabhängiger Zeitnachweis vorliegt, mit Zeitstempel verweist sie auf die Langzeitprüfung. |
 | Jede Signatur einzeln geprüft | Derselbe Test: `verified`, `roleMismatch`, `unknownSigner` und ungeprüft ohne lokale Schlüssel. Importierter Text wie `<img src=x>` bleibt Text. |
-| Aussage folgt aus der Nachrechnung | [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts): `replayed` nur nach einer Nachrechnung in dieser Ansicht, sonst `acknowledged`. Abbrechen ändert nichts. |
+| Aussage folgt aus dem letzten Versuch | [`tests/verificationReview.browser.ts`](../tests/verificationReview.browser.ts) prüft, dass Fehler beim Abruf der Einstellungen oder bei der Nachrechnung alte Ergebnisse verwerfen. Nach abgeschlossener Nachrechnung ist auch bei Abweichungen `replayed` möglich. Sonst bleibt nur `acknowledged`. |
+| Einwilligung und erneute Auswahl beim Prüfdienst | [Node](../tests/verificationService.test.ts) und [Chromium](../tests/verificationReview.browser.ts) prüfen, dass beide Aktionen während der Bearbeitung und nach Erfolg gesperrt bleiben. Host-Fehler, Abbruch und Zeitüberschreitung erlauben eine neue Entscheidung ohne automatischen Versand. |
 | Fremde und kopierte Nachrechnungen abgewiesen | `tests/verificationEndorsements.test.ts`: Die Nachrechnung eines anderen Pakets oder eine Kopie kann nicht als `replayed` signiert werden. Einzelberichte sind nicht signierbar. |
 | Nur Hashes verlassen das Gerät | Browser-Test: Der Host erhält die Zeitstempelanforderung und gibt ein Token zurück. Das Review hängt es strukturell an, `reviewLongTermArchive` authentisiert es. |
 | Endorsements ändern die Prüfung nie | `withEndorsement` und `withTimestamp` liefern ein neues Review mit demselben Bericht und demselben VEP. Der VEPL-Export und -Import erhält Kette und Bericht. |
@@ -404,7 +415,7 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 
 | Befehl | Skript | Zweck |
 |---|---|---|
-| `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`node scripts/tsc.mjs --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (19 Suites / 180 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`). Die beiden `tests/*.browser.ts`-Suiten gehören nicht dazu; `npm run test:coverage:combined` führt sie in Chromium aus |
+| `npm run verify` | `typecheck && lint && build && test` | Vollständige statische Analyse (`node scripts/tsc.mjs --noEmit`, `eslint . --max-warnings=0`), Build (`dist/` + `dist/core/*`) und Vitest-Suite (19 Suites / 182 Tests inkl. XSS-/SSRF-/Integritäts-Audit gegen `src/` **und** `dist/`). Die beiden `tests/*.browser.ts`-Suiten gehören nicht dazu; `npm run test:coverage:combined` führt sie in Chromium aus |
 | `npm run test:coverage` | `vitest run --coverage` ([`vitest.config.ts`](../vitest.config.ts)) | Erzwingt **33 Per-File-Branch-Coverage-Gates** (`@vitest/coverage-v8`) über alle 3 Schicht-A-Module (`80–100 %`), alle 8 Schicht-B-Module (`85–100 %`) und 22 Schicht-C-/CTR-EV-/DCC-Module (`60–100 %`) |
 | `npm run test:consumer` | [`scripts/test-packed-consumer.mjs`](../scripts/test-packed-consumer.mjs) | Packt das reale `.tgz`, prüft eingebettetes `sourcesContent` in allen 59 `.js.map`-Dateien, kompiliert einen strikten `NodeNext`-Consumer (`skipLibCheck: false`) gegen alle Paket-Exports (`.`, `./wwcp-poi`, `./i18n.json`, `./validationRules.json`, `./core/package.json`, `./package.json`) und führt ihn aus |
 | `npm run verify:reproducible` | [`scripts/verify-reproducible-build.mjs`](../scripts/verify-reproducible-build.mjs) | Führt **zwei saubere Clean-Builds** nacheinander aus, vergleicht die SHA-512-Digests von unkomprimiertem `.tar` und komprimiertem `.tgz` Byte-für-Byte, erfasst alle 247 gepackten Dateien und schreibt `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json` sowie das verifizierte `artifacts/*.tgz` |
@@ -422,17 +433,19 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 
 Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) und **Commit-SHA-gepinnten GitHub Actions**. Bei jedem Push und Pull Request laufen vier koordinierte CI-Jobs:
 
-1. **`verify` (Multi-OS-/Multi-Node-Matrix):** `ubuntu-latest` (Node 22.18 & 26) und `windows-latest` (Node 24) führen `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` (inkl. JUnit-XML-Upload) sowie `npm run test:consumer` aus.
-2. **`supply-chain-audit` (`ubuntu-latest`, Node 22.18):**
+1. **`verify` (Multi-OS-/Multi-Node-Matrix):** `ubuntu-latest` (Node 24 & 26) und `windows-latest` (Node 24) führen `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` (inkl. JUnit-XML-Upload) sowie `npm run test:consumer` aus.
+2. **`supply-chain-audit` (`ubuntu-latest`, Node 24):**
    - `npm ci` (strikte Lockfile-Installation mit SHA-512-Integrity-Prüfung über alle gepinnten Registry-Pakete)
    - `npm run verify:reproducible` (Zwei-Pass-Build-Determinismus über publizierte Dateien, `.tar` und `.tgz`)
    - Unabhängige Gegenprüfung via GNU coreutils: `sha256sum -c` & `sha512sum -c` über `SHA256SUMS.txt`, `SHA512SUMS.txt`, `TARBALL-SHA256SUMS.txt` und `TARBALL-SHA512SUMS.txt`
+   - `npm run test:installed` prüft das Paket in einem getrennten Projekt mit beiden TypeScript-Versionen.
+   - `npm run test:coverage:combined` prüft 38 Schwellen in Node und Chromium.
    - `npm run test:coverage` (Durchsetzung aller 33 Per-File-Branch-Coverage-Gates)
    - `node scripts/test-archive.mjs` (IndexedDB-v1→v2-Migration, Paginierung & Integrität sowie expliziter Transaktionsabbruch von `TrustStore.importAnchor`, in Headless Chromium gegen kompiliertes `dist/`)
    - Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Offline-Schema-Validierung mit `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
    - Upload aller Audit-Artefakte (`sbom.cdx.json`, `sbom.spdx.json`, `SHA*SUMS.txt`, `TARBALL-SHA*SUMS.txt`, `build-manifest.json`, `*.tgz`) als `audit-supply-chain-artifacts`
-3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 22.18, `TZ=UTC`):** Führt unabhängige Zwei-Pass-Builds (`npm run verify:reproducible`) auf allen drei Betriebssystemen aus und lädt Manifest und Prüfsummen pro OS hoch.
+3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 24, `TZ=UTC`):** Führt unabhängige Zwei-Pass-Builds (`npm run verify:reproducible`) auf allen drei Betriebssystemen aus und lädt Manifest und Prüfsummen pro OS hoch.
 4. **`reproducible-build-compare`:** Lädt die Linux-, Windows- und macOS-Manifeste herunter, prüft Byte-Identität von `SHA256SUMS.txt`/`SHA512SUMS.txt` via `cmp -s`, führt `scripts/compare-cross-os-builds.mjs --out-dir artifacts/cross-os-report --github-summary` aus und lädt `cross-os-reproducibility-report` hoch.
 
 Zusätzlich überwacht [`.github/workflows/nightly.yml`](../.github/workflows/nightly.yml) täglich die volle Matrix, Floating-Dependencies (`npm install --no-package-lock`) sowie `npm audit` (Produktions- und Entwicklungsabhängigkeiten).

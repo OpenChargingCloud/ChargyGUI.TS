@@ -100,15 +100,38 @@ export function renderVerificationSubmissionNotice(submission: IVerificationSubm
 
     const actions = root.appendChild(doc.createElement('section'));
     actions.setAttribute('data-section', 'submissionActions');
+    const status = actions.appendChild(doc.createElement('p'));
+    status.setAttribute('role', 'status');
+    // The host owns transport and cancellation. Never retry a possibly delivered request automatically.
+    let locked = false;
+    async function choose(run: () => void | Promise<void>): Promise<void> {
+        if (locked) return;
+        locked = true;
+        const buttons = actions.querySelectorAll('button');
+        for (const control of buttons) control.disabled = true;
+        status.textContent = '';
+        try {
+            await run();
+        } catch (error) {
+            locked = false;
+            for (const control of buttons) control.disabled = false;
+            const name = error instanceof Error ? error.name : '';
+            if (name === 'AbortError')
+                status.textContent = t('cancelled', 'Action cancelled. Choose again.', 'Aktion abgebrochen. Bitte erneut auswählen.');
+            else if (name === 'TimeoutError')
+                status.textContent = t('timeout', 'Timed out. Check delivery before retrying.',
+                    'Zeitüberschreitung. Prüfen Sie vor einem erneuten Versuch, ob das Paket angekommen ist.');
+            else
+                status.textContent = t('failed', 'Action failed. Check the result before retrying.',
+                    'Aktion fehlgeschlagen. Prüfen Sie das Ergebnis vor einem erneuten Versuch.');
+        }
+    }
     const choice = (name: string, label: string, run: () => void | Promise<void>): void => {
         const button = actions.appendChild(doc.createElement('button'));
         button.type = 'button';
         button.setAttribute('data-action', name);
         button.textContent = label;
-        button.onclick = (): void => {
-            for (const control of actions.querySelectorAll('button')) control.disabled = true;
-            void Promise.resolve(run());
-        };
+        button.onclick = (): void => { void choose(run); };
     };
     if (options.onSubmit) choice('submit',
         t('submit', 'Send for verification and signature', 'Zur Prüfung und Signatur senden'), options.onSubmit);

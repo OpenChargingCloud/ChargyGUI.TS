@@ -21,9 +21,9 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 3. **Platform Shells (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`)** – Thin platform adapters for Browser, Electron (injecting `setDefaultPOIFetch(poiFetch)`), and Cordova.
 
 
-## Migrating to 0.8.0
+## Migrating from 0.8.x
 
-Use ChargyCore 0.23.x and WWCP/POI 0.8.x together. Applications that import
+Use ChargyCore 0.26.x and WWCP/POI 0.8.x together. Applications that import
 either dependency directly should update their own ranges and lockfile too.
 Run `npm ls @open-charging-cloud/wwcp-poi` to check that the GUI and Core
 resolve one provider. The GUI re-exports Core at the package root and POI
@@ -31,7 +31,8 @@ at `@open-charging-cloud/chargy-gui/wwcp-poi`.
 
 The existing GUI type names now refer to the full upstream results.
 For example, `ReviewReport` is Core's `IVerificationReport` and
-`LongTermAssessment` is `ILongTermVerificationReportV3`. Pass the actual
+`LongTermAssessment` covers `ILongTermVerificationReportV3` and
+`ILongTermVerificationReportV4`. Handle a nullable manifest. Pass the actual
 results to the renderers. Update hand-written test inputs to include the
 verifier status, checkpoint policy and evidence fields required by those types.
 Core can reject older v4 reports containing unsigned station uncertainty or
@@ -75,7 +76,7 @@ for each direction to see why a residual or verdict could not be established.
 
 ## Verification reports and evidence
 
-The locked ChargyCore 0.23.0 and WWCP/POI 0.8.0 provide report, replay and
+The locked ChargyCore 0.26.0 and WWCP/POI 0.8.0 provide report, replay and
 long-term verification APIs. Use `supportsVerificationEvidence()` to check
 the runtime. Pass original files to `VerificationReview.create`
 before parsing or expanding them. It snapshots byte ranges, order, media
@@ -90,7 +91,7 @@ container.append(renderVerificationReview(review, document, {
 }));
 ```
 
-`openReport(jsonOrMcbor, optionalDecisionJSON)` reads reports v1–v4 without
+`openReport(jsonOrMcbor, optionalDecisionJSON)` reads reports v1–v5 without
 claiming authenticity. The view links decisions to report values by JSON
 Pointer. `openPackage(bytes, localTrust)` requires explicit consent for
 unsigned imports. New local packages are unsigned unless signing keys are
@@ -119,8 +120,10 @@ container.append(renderVerificationReview(review, document, {
 ```
 
 - **Endorse.** After a replay in this view the signature states `replayed`
-  with its outcome, also a negative one. Without a replay it states
-  `acknowledged`. The host chooses role, key, authority and file reference
+  with its outcome, including a negative one. Starting another attempt clears
+  the previous outcome before asking the host for settings. Until a replay
+  completes, including after a failed attempt, the statement is `acknowledged`.
+  The host chooses role, key, authority and file reference
   and shows the statement before signing; it cannot choose the statement.
 - **Timestamp.** Only the digests in the request leave the device. Ask for
   consent before contacting a time authority. The token is checked
@@ -188,6 +191,11 @@ container.append(renderVerificationSubmissionNotice(submission,
   with the archive or `failed` with a text. A refusal is signed as well, so
   both come back as one thing; whether the answer confirms is read from the
   signed claim, never from the transport.
+- **Consent actions.** The notice locks both buttons while `onSubmit` or
+  `onDecline` runs and after success. Throw or reject to let the user choose
+  again. The host controls cancellation and deadlines. Errors named `AbortError`
+  and `TimeoutError` get separate messages. Check delivery before retrying.
+  The notice never resends automatically.
 - **Check.** The returned chain must wrap exactly the bytes that were sent and
   may not drop signatures sent with them. The `service` endorsement is verified
   against the key the host pinned, never against a key from the answer.
@@ -263,10 +271,11 @@ replay reproduced the report.
 
 ## Scripts
 
-Build and type checks use TypeScript 7.0.2 via [scripts/tsc.mjs](scripts/tsc.mjs).
+Use Node.js 24.0.0 or later for development. CI runs on Node 24 and 26.
+Build and type checks use TypeScript 7.1.2 via [scripts/tsc.mjs](scripts/tsc.mjs).
 Use the npm scripts to select the compiler explicitly. Both versions install
 a binary named `tsc`. TypeScript 6.0.3 supplies the compiler API required by
-`typescript-eslint` 8.76.0. The packed consumer checks the public declarations
+`typescript-eslint` 8.77.0. The packed consumer checks the public declarations
 with both versions and runs the JavaScript emitted by TypeScript 7.
 Install optional dependencies so npm selects the native compiler for your platform.
 
@@ -287,9 +296,14 @@ existing Chrome or Chromium executable.
 - `npm run typecheck` – strict TypeScript check (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`)
 - `npm run lint` – strict type-checked ESLint (`--max-warnings=0`)
 - `npm test` – Vitest suite including XSS, SSRF, CTR-EV, evidence and integrity audit checks
-- `npm run test:coverage` – enforce 28 per-file branch-coverage gates across layers A, B and C
-- `npm run test:coverage:combined` – run Node and headless Chromium together with 29 gates. Install the browser via `npx playwright-core install chromium --only-shell` or set `CHARGY_CHROMIUM_PATH`.
+- `npm run test:coverage` – enforce 33 per-file branch-coverage gates across layers A, B and C
+- `npm run test:coverage:combined` – run Node and headless Chromium together with 38 gates. Install the browser via `npx playwright-core install chromium --only-shell` or set `CHARGY_CHROMIUM_PATH`.
 - `npm run test:installed` – after `npm run verify:reproducible`, install the checked tarball in a temporary project and verify ESM and TypeScript 6/7 without the repository dependency tree.
+  See `artifacts/consumer/` for the installed CycloneDX and SPDX inventories,
+  `installed-tree.json` checked against `npm ls`, and `dependency-diff.json`
+  comparing versions and dependency edges with the release lockfile. Optional
+  packages absent on this platform are listed separately. Version drift is
+  reported. Conflicting integrity hashes for the same package version fail the check.
 - `npm run sbom:tree` – after `npm run sbom`, compare both inventories and dependency edges with the installed production tree
 - `npm run test:consumer` – pack the real `.tgz`, compile a strict `NodeNext` (`skipLibCheck: false`) TypeScript consumer against all package exports and embedded source maps, and run it
 - `npm run build` – compile ESM + `.d.ts` into `dist/` and sync core JSON assets

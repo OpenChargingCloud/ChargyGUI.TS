@@ -39,7 +39,8 @@ addFormats(ajv);
 // ajv-formats does not know these two, both used by the CycloneDX schema.
 addDraft2019Formats(ajv, { formats: ["iri-reference", "idn-email"] });
 
-const arg       = process.argv[2];
+const consumer  = process.argv[2] === "--consumer";
+const arg       = process.argv[consumer ? 3 : 2];
 const useRemote = arg === "--remote";
 const localDir  = useRemote ? undefined : (arg ?? defaultSchemaDir);
 
@@ -59,7 +60,7 @@ for (const [filename, spec] of Object.entries(schemas)) {
 }
 
 for (const [filename, schema] of [["sbom.cdx.json", "bom-1.6.schema.json"], ["sbom.spdx.json", "spdx-2.3.schema.json"]]) {
-    const bom = JSON.parse(await readFile(new URL("../artifacts/" + filename, import.meta.url), "utf8"));
+    const bom = JSON.parse(await readFile(path.join(rootDir, "artifacts", consumer ? "consumer" : "", filename), "utf8"));
     if (!ajv.validate(schema, bom))
         throw new Error(filename + " — " + ajv.errorsText(ajv.errors, { separator: "\n" }));
     console.log(filename + " passed " + schema + " (SHA-256 verified)");

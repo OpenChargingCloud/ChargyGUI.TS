@@ -18,7 +18,7 @@ import {
 /** What the host's signing dialog must show before the signature. */
 export interface ReviewSigningContext {
     readonly statement: 'replayed' | 'acknowledged';
-    /** The replay of this view the signature refers to, or null if none took place. */
+    /** The latest attempt's completed replay, or null before a replay or after a failed attempt. */
     readonly replay: ReviewReplay | null;
     /** SHA-512 of the unchanged package that every signature binds. */
     readonly packageSha512: string;
@@ -432,9 +432,18 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
         const result = root.appendChild(doc.createElement('section'));
         result.setAttribute('role', 'status');
         action('replay', t('replay', 'Replay offline', 'Offline erneut prüfen'), async () => {
+            // Invalidate before acquiring settings, which can itself fail or be cancelled.
+            lastReplay = null;
             clearElement(result);
-            const replay = await review.replay(await settings());
-            lastReplay = replay;
+            let replay: ReviewReplay;
+            try {
+                replay = await review.replay(await settings());
+            } catch (error) {
+                result.textContent = t('replayFailed',
+                    'Replay did not complete. You can only acknowledge receipt until another replay completes.',
+                    'Nachprüfung nicht abgeschlossen. Bis zur nächsten abgeschlossenen Nachprüfung ist nur eine Empfangsbestätigung möglich.');
+                throw error;
+            }
             const match = (same: boolean): string => same ? t('match', 'Match', 'Identisch') : t('different', 'Different', 'Abweichung');
             result.appendChild(doc.createElement('p')).textContent = [
                 heading + ' · ' + match(replay.reportMatches),
@@ -443,6 +452,7 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
             for (const path of replay.differences) result.appendChild(doc.createElement('pre')).textContent = path;
             if (replay.truncated) result.appendChild(doc.createElement('p')).textContent =
                 t('truncated', 'Additional differences omitted', 'Weitere Abweichungen ausgeblendet');
+            lastReplay = replay;
             return replay.reproduced ? t('reproduced', 'Reproduced', 'Reproduziert') :
                 t('mismatch', 'Replay differs', 'Abweichung bei erneuter Prüfung');
         });

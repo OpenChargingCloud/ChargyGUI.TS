@@ -336,6 +336,48 @@ describe.each(['de-DE', 'en'])('service views (%s)', language => {
         expect(notice.getElementsByTagName('img').length).toBe(0);
     });
 
+    test('allows a new decision only after a failed callback, never after success', async () => {
+        let attempts = 0, declines = 0;
+        const notice = renderVerificationSubmissionNotice(verificationSubmission(review), {
+            operator: 'Example', purpose: 'Review', keySource: 'Local', fingerprint,
+            endpoint: 'https://verify.example/v1/packages'
+        }, doc, {
+            language,
+            onSubmit: () => {
+                attempts++;
+                if (attempts === 1) return Promise.reject(new DOMException('private', 'TimeoutError'));
+                if (attempts === 2) throw new DOMException('private', 'AbortError');
+                throw new Error('private');
+            },
+            onDecline: () => { declines++; }
+        });
+        const actions = section(notice, 'submissionActions');
+        const submit = actions.querySelector<HTMLButtonElement>('[data-action="submit"]');
+        const decline = actions.querySelector<HTMLButtonElement>('[data-action="decline"]');
+        const status = actions.querySelector('[role="status"]');
+        if (!submit?.onclick || !decline?.onclick || !status) throw new Error('Missing notice controls');
+        // Invoke the handlers directly to exercise the guard even on disabled controls.
+        Reflect.apply(submit.onclick, submit, []);
+        Reflect.apply(decline.onclick, decline, []);
+        expect(declines).toBe(0);
+        expect(submit.disabled && decline.disabled).toBe(true);
+        await Promise.resolve();
+        expect(status.textContent).toContain(de ? 'Zeitüberschreitung' : 'Timed out');
+        expect(submit.disabled || decline.disabled).toBe(false);
+        Reflect.apply(submit.onclick, submit, []);
+        expect(status.textContent).toContain(de ? 'abgebrochen' : 'cancelled');
+        Reflect.apply(submit.onclick, submit, []);
+        expect(status.textContent).toContain(de ? 'fehlgeschlagen' : 'failed');
+        expect(status.textContent).not.toContain('private');
+        Reflect.apply(decline.onclick, decline, []);
+        await Promise.resolve();
+        Reflect.apply(submit.onclick, submit, []);
+        expect(status.textContent).toBe('');
+        expect(submit.disabled && decline.disabled).toBe(true);
+        expect(attempts).toBe(3);
+        expect(declines).toBe(1);
+    });
+
     test('shows a verified endorsement with its fingerprint and what it does not state', async () => {
         const result = await submitForEndorsement(review, config(s => serviceReply(s.evidence)));
         const view = renderVerificationServiceResult(result, 'GraphDefined GmbH', doc, { language });

@@ -48,7 +48,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:coverage:combined": "vitest run --config vitest.combined.config.ts --coverage",
-    "test:installed": "node scripts/test-installed-consumer.mjs",
+    "test:installed": "node --test scripts/consumer-dependencies.test.mjs && node scripts/test-installed-consumer.mjs",
     "test:consumer": "node scripts/test-packed-consumer.mjs",
     "test:integration": "node scripts/test-core-poi.mjs",
     "sbom": "node scripts/generate-sbom.mjs",
@@ -77,18 +77,18 @@
     "ajv-formats": "3.0.1",
     "ajv-formats-draft2019": "1.6.1",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "playwright": "1.66.1",
     "playwright-core": "1.66.1",
-    "rimraf": "^6.1.5",
+    "rimraf": "^6.1.6",
     "rolldown": "1.5.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "^8.76.0",
-    "typescript7": "npm:typescript@7.0.2",
+    "typescript-eslint": "^8.77.0",
+    "typescript7": "npm:typescript@7.1.2",
     "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=24.0.0"
   },
   "publishConfig": {
     "access": "public"

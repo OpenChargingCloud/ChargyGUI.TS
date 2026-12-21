@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { compareDependencies } from './consumer-dependencies.mjs';
 
 const root = realpathSync(resolve(import.meta.dirname, '..'));
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
@@ -29,8 +30,23 @@ try {
     writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'chargy-consumer', private: true, type: 'module' }));
     copyFileSync(join(root, 'scripts/consumer-contracts.mts'), join(cwd, 'consumer-contracts.mts'));
     assert.ok(env.npm_execpath, 'Use npm run test:installed');
-    run(env.npm_execpath, 'install', tarball, '--ignore-scripts', '--omit=dev', '--strict-peer-deps', '--no-audit', '--no-fund');
-    run(env.npm_execpath, 'ls', '--all', '--omit=dev');
+    run(env.npm_execpath, 'install', tarball, '--package-lock', '--ignore-scripts', '--omit=dev', '--strict-peer-deps', '--no-audit', '--no-fund');
+    // Generate the reference afresh. Never compare to a stale artifact from a different build.
+    const baseline = join(cwd, 'locked');
+    const output = join(root, 'artifacts', 'consumer');
+    run(join(root, 'scripts/generate-sbom.mjs'), '--out-dir', baseline);
+    run(join(root, 'scripts/generate-sbom.mjs'), '--consumer-dir', cwd);
+    run(join(root, 'scripts/validate-sboms.mjs'), '--consumer');
+    run(join(root, 'scripts/verify-installed-tree.mjs'), '--consumer-dir', cwd);
+    const readBom = dir => JSON.parse(readFileSync(join(dir, 'sbom.cdx.json'), 'utf8'));
+    const diff = compareDependencies(readBom(baseline), readBom(output));
+    const report = {
+        schemaVersion: 1, tarballSha512: digest,
+        releaseLockSha256: createHash('sha256').update(readFileSync(join(root, 'package-lock.json'))).digest('hex'),
+        platform: process.platform, arch: process.arch, node: process.version, ...diff
+    };
+    writeFileSync(join(output, 'dependency-diff.json'), JSON.stringify(report, null, 2) + '\n');
+    console.log('Consumer vs. release lockfile:', JSON.stringify(diff, null, 2));
     run('--input-type=module', '-e', `
         import assert from 'node:assert/strict';
         import { createRequire } from 'node:module';
