@@ -100,7 +100,7 @@ The Chargy stack is split into three distinct architectural layers:
 - **Cross-OS Reproducible Builds (Linux, Windows, macOS):**
   - Keep all tracked files on Unix `LF` (`\n`) line endings (`.gitattributes`: `* text=auto eol=lf`).
   - `npm run verify:reproducible` runs two clean builds, asserts byte-for-byte equality of both uncompressed `.tar` and compressed `.tgz` archives, and writes `artifacts/SHA256SUMS.txt`, `artifacts/SHA512SUMS.txt`, `artifacts/TARBALL-SHA256SUMS.txt`, `artifacts/TARBALL-SHA512SUMS.txt`, `artifacts/build-manifest.json`, and `artifacts/*.tgz`.
-  - In `.github/workflows/ci.yml`, keep `permissions: { contents: read }` and pin all GitHub Actions to exact commit SHAs.
+  - In `.github/workflows/ci.yml`, keep `permissions: { contents: read }` and pin all GitHub Actions to exact commit SHAs. Only the `macos` job has `actions: write`; it must never check out or run repository code.
 
 ---
 

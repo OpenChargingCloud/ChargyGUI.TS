@@ -429,7 +429,7 @@ To ensure end-to-end traceability for PTB software freezes (SHA-512 software ide
 
 ### 7.2 CI Integration ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
-All workflows run with least privilege (`permissions: { contents: read }`) and **commit-SHA-pinned GitHub Actions**. Every push and pull request executes four coordinated CI jobs:
+All workflows run with least privilege (`permissions: { contents: read }`) and **commit-SHA-pinned GitHub Actions**. Two jobs need more: `macos`, which checks out no code, may start and cancel workflow runs (`actions: write`), and `reproducible-build-compare` may read their artifacts (`actions: read`). Every push and pull request executes four coordinated CI jobs:
 
 1. **`verify` (multi-OS / multi-Node matrix):** `ubuntu-latest` (Node 24.11.0, the lowest supported, plus Node 24 & 26) and `windows-latest` (Node 24) run `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` (with JUnit XML artifact upload), and `npm run test:consumer`.
 2. **`supply-chain-audit` (`ubuntu-latest`, Node 24):**
@@ -443,7 +443,7 @@ All workflows run with least privilege (`permissions: { contents: read }`) and *
    - Deterministic SBOM generation with `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, repeated-run byte comparison (`cmp -s`), and offline schema validation via `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` checking production dependencies for known vulnerabilities
    - Upload of all audit artifacts (`sbom.cdx.json`, `sbom.spdx.json`, `SHA*SUMS.txt`, `TARBALL-SHA*SUMS.txt`, `build-manifest.json`, `*.tgz`) as `audit-supply-chain-artifacts`
-3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 24, `TZ=UTC`):** Runs independent two-pass `npm run verify:reproducible` builds on all three operating systems and uploads each OS's manifest and checksum files.
+3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 24, `TZ=UTC`):** Runs independent two-pass `npm run verify:reproducible` builds on all three operating systems and uploads each OS's manifest and checksum files. The `macos` job starts the macOS build as a separate run ([`macos-if-available.yml`](../.github/workflows/macos-if-available.yml)) and waits for it. If GitHub has no macOS runner free, macOS is skipped with a warning and only Linux and Windows are compared; the report lists the platforms it covers. A macOS build that ran and failed fails the CI run.
 4. **`reproducible-build-compare`:** Downloads the Linux, Windows, and macOS manifests, asserts byte-identical `SHA256SUMS.txt`/`SHA512SUMS.txt` via `cmp -s`, runs `scripts/compare-cross-os-builds.mjs --out-dir artifacts/cross-os-report --github-summary`, and uploads `cross-os-reproducibility-report`.
 
 In addition, [`.github/workflows/nightly.yml`](../.github/workflows/nightly.yml) runs daily across the full matrix, floating dependencies (`npm install --no-package-lock`), and `npm audit` (both runtime and dev dependencies).

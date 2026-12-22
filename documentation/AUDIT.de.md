@@ -438,7 +438,7 @@ Für eine lückenlose Nachvollziehbarkeit im PTB-Einfrierprozess (Software-Ident
 
 ### 7.2 CI-Verankerung ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml))
 
-Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) und **Commit-SHA-gepinnten GitHub Actions**. Bei jedem Push und Pull Request laufen vier koordinierte CI-Jobs:
+Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) und **Commit-SHA-gepinnten GitHub Actions**. Zwei Jobs brauchen mehr: `macos`, der keinen Code auscheckt, darf Workflow-Läufe starten und abbrechen (`actions: write`), und `reproducible-build-compare` darf deren Artefakte lesen (`actions: read`). Bei jedem Push und Pull Request laufen vier koordinierte CI-Jobs:
 
 1. **`verify` (Multi-OS-/Multi-Node-Matrix):** `ubuntu-latest` (Node 24.11.0 als niedrigste unterstützte Version sowie Node 24 & 26) und `windows-latest` (Node 24) führen `npm ci`, `npm run typecheck`, `npm run lint`, `npm run build`, `npm test` (inkl. JUnit-XML-Upload) sowie `npm run test:consumer` aus.
 2. **`supply-chain-audit` (`ubuntu-latest`, Node 24):**
@@ -452,7 +452,7 @@ Alle Workflows laufen mit minimalen Rechten (`permissions: { contents: read }`) 
    - Deterministische SBOM-Generierung mit `SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" npm run sbom`, Byte-Vergleich (`cmp -s`) über eine zweite Generierung sowie Offline-Schema-Validierung mit `npm run sbom:validate`
    - `npm audit --omit=dev --audit-level=high` zur Prüfung der Produktions-Abhängigkeiten auf bekannte Schwachstellen
    - Upload aller Audit-Artefakte (`sbom.cdx.json`, `sbom.spdx.json`, `SHA*SUMS.txt`, `TARBALL-SHA*SUMS.txt`, `build-manifest.json`, `*.tgz`) als `audit-supply-chain-artifacts`
-3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 24, `TZ=UTC`):** Führt unabhängige Zwei-Pass-Builds (`npm run verify:reproducible`) auf allen drei Betriebssystemen aus und lädt Manifest und Prüfsummen pro OS hoch.
+3. **`reproducible-build-matrix` (`ubuntu-latest`, `windows-latest`, `macos-latest`, Node 24, `TZ=UTC`):** Führt unabhängige Zwei-Pass-Builds (`npm run verify:reproducible`) auf allen drei Betriebssystemen aus und lädt Manifest und Prüfsummen pro OS hoch. Der Job `macos` startet den macOS-Build als eigenen Lauf ([`macos-if-available.yml`](../.github/workflows/macos-if-available.yml)) und wartet auf ihn. Hat GitHub keinen macOS-Runner frei, wird macOS mit einer Warnung übersprungen, und nur Linux und Windows werden verglichen; der Bericht nennt die erfassten Plattformen. Ein ausgeführter, fehlgeschlagener macOS-Build lässt den CI-Lauf fehlschlagen.
 4. **`reproducible-build-compare`:** Lädt die Linux-, Windows- und macOS-Manifeste herunter, prüft Byte-Identität von `SHA256SUMS.txt`/`SHA512SUMS.txt` via `cmp -s`, führt `scripts/compare-cross-os-builds.mjs --out-dir artifacts/cross-os-report --github-summary` aus und lädt `cross-os-reproducibility-report` hoch.
 
 Zusätzlich überwacht [`.github/workflows/nightly.yml`](../.github/workflows/nightly.yml) täglich die volle Matrix, Floating-Dependencies (`npm install --no-package-lock`) sowie `npm audit` (Produktions- und Entwicklungsabhängigkeiten).
