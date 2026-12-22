@@ -17,7 +17,7 @@ versions and are always listed first below.
 - **Verification report with software identity, signatures and timestamps**
   ([`src/verificationEvidence.ts`](src/verificationEvidence.ts),
   [`src/verificationReviewView.ts`](src/verificationReviewView.ts)). Requires
-  ChargyCore 0.26.0 (`supportsVerificationEndorsements()`).
+  ChargyCore 0.26.0 or later (`supportsVerificationEndorsements()`).
   - `VerificationReview` exposes the application identity of manifest v2
     (`application`) and the structure of a surrounding chain (`chain`).
     `openPackage` also opens a VEPL. `withEndorsement`, `timeRequest` and
@@ -104,13 +104,13 @@ versions and are always listed first below.
     also accepts `LongTermVerificationOptionsV4` and returns long-term report v4
     with `manifest: null`.
 - **PTB Digital Calibration Certificate (DCC v3.4.0 / `mCBOR-DCC`) and
-  `VerificationReport` v5 views**
+  `VerificationReport` v5/v6 views**
   ([`src/dccVerificationView.ts`](src/dccVerificationView.ts),
   [`src/evSessionPanel.ts`](src/evSessionPanel.ts),
   [`src/verificationReviewView.ts`](src/verificationReviewView.ts),
   [`src/measurementTrace.ts`](src/measurementTrace.ts)).
   - `renderDCCVerificationView` and `renderReportDCCVerification` display
-    ChargyCore 0.26.0 PTB DCC verification results (`ISessionDCCVerificationResult`,
+    ChargyCore PTB DCC verification results (`ISessionDCCVerificationResult`,
     `IDCCSessionDetailSummary`, `IVerificationReportDCC`) in English and German
     without metrological recalculation: per-meter role (`station` / `vehicle`),
     verification outcome, local trust flag, `SHA-256:…` certificate digest,
@@ -126,20 +126,37 @@ versions and are always listed first below.
     per-session `dccVerification` on v5 reports, and links reading traces
     (`measurementTraces`) to `/sessions/<i>/dccVerification/balances/<direction>`
     and the corresponding `Metrology.EnergyBalance` decision.
+  - **Five separate answers per certificate (Core 0.27.0).** Each certificate
+    shows whether it matches the declared digest (`binding`), is schema-valid
+    (`schema`), carries an intact, invalid, missing or not checkable signature
+    (`signature`), was signed by a configured laboratory key (`signer`), and
+    whether its contents are therefore authenticated (`contentBasis`). A
+    certificate without a trusted laboratory key shows a note before its
+    details: what follows is what the certificate states, not authenticated,
+    and grants no calibration authority. The card carries
+    `data-content-basis`. Reports up to v5 have no such fields; for them only
+    the combined outcome is shown, as they recorded it.
+  - **Declared certificates as Core lists them.** The certificates the record
+    names (`declaredMeters`: role, meter, digest, address, embedded or not) are
+    listed in a section of their own, apart from the checked results. The
+    address is text, never a link.
   - Each DCC finding keeps its code visible and adds the explanation the host's
     `localize` returns for it. Hosts resolve Core's bare `i18n.json` keys, which
     carry German and English texts for all 22 `DCC_*` codes; without a host
     translation only the code is shown. Systematic bias and the quantities of a
     range violation are worded in the view's language.
-  - **Declared but unchecked certificates are no longer silent.** Core 0.26.0
-    checks a DCC only with a host-supplied DCC trust policy. Without one, the EV
-    panel and the report view now list the certificates the record declares for
-    vehicle meters (`declaredDCCs`, `reportDeclaredDCCs`,
-    `renderUnverifiedDCCNotice`): they were not checked because no laboratory
-    keys were configured, and the declared digest and source are not
-    authenticated. The source is printed as text, not linked. Station meters are
-    not covered, because Core does not report their declared certificates
-    without a policy; the requested Core change is described in
+  - **Declared but unchecked certificates are never silent.** Since Core
+    0.27.0 a certificate goes unchecked only in a report up to v5 made without
+    a DCC trust policy, or when the host switches the check off with
+    `dccTrust: null`. Then the EV panel and the report view list the
+    certificates the record declares (`declaredDCCs`, `reportDeclaredDCCs`,
+    `renderUnverifiedDCCNotice`): no check was requested, and the declared
+    digest and source are not authenticated. The source is printed as text, not
+    linked. With the session's record, the EV panel takes them from Core's
+    `collectSessionDeclaredDCCs` and so names station meters as well; without
+    it, only the vehicle meters of the EV result. `DeclaredDCC` gains an
+    optional `hasInlineXml`. The change requested from Core and delivered in
+    0.27.0 is described in
     [`documentation/2026-12-21-dcc-anzeige-ohne-laborschluessel.md`](documentation/2026-12-21-dcc-anzeige-ohne-laborschluessel.md).
   - The energy balance view labels a declared calibration certificate in the
     view's language (`evBalanceDccHash`, `evBalanceDccUrl`) instead of the fixed
@@ -147,30 +164,37 @@ versions and are always listed first below.
     also shows the declared source. The `data-field` of that row changes from
     `DCC Hash` to `evBalanceDccHash`.
   - [`tests/reportCompatibility.test.ts`](tests/reportCompatibility.test.ts) pins
-    archived report v5 ([`tests/fixtures/DCC/dc-overbilling-60kwh.report.json`](tests/fixtures/DCC/dc-overbilling-60kwh.report.json))
+    the archived report v5 ([`tests/fixtures/DCC/dc-overbilling-60kwh.v5.report.json`](tests/fixtures/DCC/dc-overbilling-60kwh.v5.report.json))
+    and the v6 report of the same scenario ([`tests/fixtures/DCC/dc-overbilling-60kwh.report.json`](tests/fixtures/DCC/dc-overbilling-60kwh.report.json))
     alongside v1–v4; [`tests/dccVerification.test.ts`](tests/dccVerification.test.ts)
-    checks both languages, XSS neutralization, and all 22 synced `DCC_*` entries
-    in `dist/core/i18n.json`; [`tests/verificationReview.browser.ts`](tests/verificationReview.browser.ts)
-    renders the v5 report in Chromium, follows a reading to its DCC-backed balance
+    checks both languages, the five answers including `notCheckable`, a report
+    Core 0.27 builds without laboratory keys (`not-evaluated`, both
+    certificates unauthenticated), a station certificate named from the record,
+    XSS neutralization, and all 22 synced `DCC_*` entries in
+    `dist/core/i18n.json`; [`tests/verificationReview.browser.ts`](tests/verificationReview.browser.ts)
+    renders the v6 report in Chromium, follows a reading to its DCC-backed balance
     with real `toggle` events and keeps markup in a laboratory name as text.
   - The packed Node vectors ([`scripts/test-poi-vectors.mjs`](scripts/test-poi-vectors.mjs))
-    build report v5 from Core's DCC scenario and check its traces, decision
-    references, JSON/mCBOR round trip and DCC view (development only).
+    build report v6 from Core's DCC scenario, with and without laboratory keys,
+    and check its traces, decision references, JSON/mCBOR round trip and DCC
+    view (development only).
 - **PTB DCC fixture provenance** ([`tests/fixtures/DCC/SOURCE.json`](tests/fixtures/DCC/SOURCE.json)).
   The scenario inputs (session, two DCCs, trust policy) are copied unchanged
-  from ChargyCore.TS `v0.26.0` (`f5b34cd`) with their SHA-256 digests. The v5
+  from ChargyCore.TS `v0.27.0` (`87fa74f`) with their SHA-256 digests. The v6
   report is not copied: [`tests/fixtureProvenance.test.ts`](tests/fixtureProvenance.test.ts)
   rebuilds it from those inputs with the installed chargy-core and requires the
-  same bytes.
+  same bytes. The v5 report Core 0.26.0 made from the same inputs stays as an
+  archive under `archived`, pinned by its digest and the Core version that made
+  it.
 - **Shared view texts** ([`src/verificationTexts.ts`](src/verificationTexts.ts)):
   `verificationTexts` provides the built-in English and German wording of the
   verification views, overridable per namespaced key by the host.
-- **Verification report flow fixtures** of ChargyCore.TS `v0.26.0` in
+- **Verification report flow fixtures** of ChargyCore.TS `v0.27.0` in
   `tests/fixtures/VerificationReportFlow/`, with
   [`tests/verificationReportFlow.test.ts`](tests/verificationReportFlow.test.ts)
   checking the display against their `expected.json`: the exported report, a
   report checked without the meter-key trust, a tampered export, and the four
-  answers of a service. `SOURCE.json` records the source commit (`f5b34cd`), the digest of
+  answers of a service. `SOURCE.json` records the source commit (`87fa74f`), the digest of
   every copied file and one digest over the installed chargy-core `dist`;
   [`tests/fixtureProvenance.test.ts`](tests/fixtureProvenance.test.ts) fails
   when the installed Core is not the build that generated them, even under the
@@ -178,20 +202,42 @@ versions and are always listed first below.
 
 ### Changed
 
-- **BREAKING** — Require Node.js 24.0.0 or later. Both CI workflows now run on Node 24 and 26.
-- **BREAKING (via `@open-charging-cloud/chargy-core` 0.26.0, `^0.26.0`,
+- **BREAKING** — Require Node.js 24.11.0 or later, as ChargyCore 0.27.0 and
+  WWCP/POI 0.9.0 do. Both CI workflows now run on Node 24.11.0, 24 and 26.
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.27.0, `^0.27.0`,
   re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
-  0.26.0 or later within 0.26.** ChargyCore 0.26.0 adds PTB Digital Calibration
-  Certificate (DCC v3.4.0 / D-SI v2.3.0 / `mCBOR-DCC`) verification via
-  `@vanaheimr/dcc@0.3.0` and `VerificationReport` v5 (the runtime dependency tree
-  grows by one package to 33 installed packages and 54 edges on Windows x64,
-  43 lockfile components excluding the GUI). Through Core 0.25.1+ the runtime
-  tree also uses `file-type` 22.4.0, `strtok3` 10.10.1, `token-types` 6.2.1 and
-  `@tokenizer/token` 1.0.0. Core refuses an endorsement of the role `service` with the
-  statement `acknowledged`, refuses to build or open a refusal without the
-  signer's report, and decides through `chainExtends` whether a service kept
-  every entry it was sent, time rounds included. The GUI no longer compares
-  chains itself.
+  0.27.0 or later within 0.27.** ChargyCore 0.26.0 added PTB Digital Calibration
+  Certificate (DCC v3.4.0 / D-SI v2.3.0 / `mCBOR-DCC`) verification and
+  `VerificationReport` v5. ChargyCore 0.27.0 checks every declared certificate,
+  with or without a DCC trust policy (an absent policy counts as an empty one;
+  `dccTrust: null` switches the check off), and answers five questions per
+  certificate in separate fields (`binding`, `schema`, `signature` including
+  `notCheckable`, `signer`, `contentBasis`). It fills the descriptive fields of
+  every schema-valid certificate, lists declared certificates in
+  `declaredMeters` and through `collectSessionDeclaredDCCs`, and writes report
+  v6 and decision log v2 when a session declares certificates. Missing
+  laboratory keys (`DCC_NO_TRUST_ANCHORS`) are now informational with status
+  `not-evaluated`; an intact signature from an unknown signer is a warning; an
+  unprotected `x5chain` counts as invalid. Hand-written
+  `ISessionDCCVerificationResult`, `IDCCSessionDetailSummary` and
+  `IDCCVerificationResult` values need `declaredMeters` and the five fields.
+  The runtime tree uses `@vanaheimr/dcc` 0.5.0, `@vanaheimr/cose` 0.20.0,
+  `@vanaheimr/metrological-cbor` 0.15.0, `@noble/curves` 2.5.2 and
+  `@noble/post-quantum` 0.8.1: 33 installed packages and 56 edges on Windows
+  x64, 43 lockfile components excluding the GUI. Through Core 0.25.1+ the
+  runtime tree also uses `file-type` 22.4.0, `strtok3` 10.10.1, `token-types`
+  6.2.1 and `@tokenizer/token` 1.0.0. Core refuses an endorsement of the role
+  `service` with the statement `acknowledged`, refuses to build or open a
+  refusal without the signer's report, and decides through `chainExtends`
+  whether a service kept every entry it was sent, time rounds included. The GUI
+  no longer compares chains itself.
+- **BREAKING (via `@open-charging-cloud/wwcp-poi` 0.9.0, `^0.9.0`, re-exported
+  through [`src/wwcpPoi.ts`](src/wwcpPoi.ts)) — require WWCP/POI 0.9.0 or later
+  within 0.9.** It keeps laboratories apart from other identities
+  (`qiDigitalLaboratoryIds`); the GUI does not use these fields.
+- `@noble/hashes` ^2.5.1 (was ^2.5.0); `@noble/post-quantum` 0.8.1 now accepts
+  it. `@vanaheimr/cose` 0.20.0 for the tests that sign endorsements
+  (development only).
 - **BREAKING — `LongTermReviewOptions` and `LongTermAssessment` are unions of
   v3 and v4**, so `reviewLongTermArchive` also assesses a package without a
   manifest signature. A caller that reads `assessment.manifest` has to handle
@@ -201,9 +247,6 @@ versions and are always listed first below.
 - Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1,
   and lock Vitest's Vite at 8.4.5 (development only; Vite accepts `~1.5.0`, so
   one Rolldown copy remains).
-  `@noble/hashes` stays at 2.5.0: `@noble/post-quantum` 0.8.0 pins it and
-  `@noble/curves` exactly, and 2.5.1 only corrects BLAKE2/BLAKE3, which
-  nothing in this dependency tree calls.
 - Enforce per-file branch-coverage gates for `dccVerificationView.ts` (90%),
   `verificationService.ts` (90%), `verificationServiceView.ts` (75%),
   `applicationCheckView.ts` (65%) and `verificationTexts.ts` (60%) in the Node
@@ -227,12 +270,13 @@ versions and are always listed first below.
 - Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
   [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 59 `src/*.ts`
   modules assigned to a layer (including `dccVerificationView.ts` and the
-  long-term, report and service modules), Core `^0.26.0`, 19 suites / 182 Node
-  (193 combined) tests, 33 gates, 247 packed files, 33 installed runtime
-  packages (54 edges), report v5 compatibility, the service flow's data path
-  and the checks added with Core 0.25–0.26. The evidence section names Core
-  `f5b34cd5` (`v0.26.0`), whose npm release a clean build of the tag reproduces
-  byte for byte (SHA-1 `72d56e82…`).
+  long-term, report and service modules), Core `^0.27.0` and POI `^0.9.0`,
+  19 suites / 188 Node (199 combined) tests, 33 gates, 247 packed files, 33
+  installed runtime packages (56 edges), report v5 and v6 compatibility, the
+  five DCC answers, the service flow's data path and the checks added with Core
+  0.25–0.27. The evidence section names Core `87fa74f6` (`v0.27.0`) and POI
+  `31138a4c` (`v0.9.0`), whose npm releases clean builds of the tags reproduce
+  byte for byte (SHA-1 `a4f212a8…` and `ec9df9f6…`).
 
 ### Fixed
 
@@ -251,10 +295,11 @@ versions and are always listed first below.
   chunks; the test answered the request for a shared chunk with the entry's own
   code, and the import failed with a missing export. The package itself was not
   affected. Development only.
-- The pinned integration builds ChargyCore.TS v0.26.0 (`f5b34cd5`) instead of
-  0.23.0 (`644cd348`), in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
-  and locally ([`scripts/test-core-poi.mjs`](scripts/test-core-poi.mjs)). The old pin
-  could not satisfy `^0.26.0`. Locally the sibling checkout must be installed at
+- The pinned integration builds ChargyCore.TS v0.27.0 (`87fa74f6`) instead of
+  0.23.0 (`644cd348`) and WWCP/POI v0.9.0 (`31138a4c`) instead of 0.8.0
+  (`20fdabe2`), in CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
+  and locally ([`scripts/test-core-poi.mjs`](scripts/test-core-poi.mjs)). The old pins
+  could not satisfy `^0.27.0` and `^0.9.0`. Locally the sibling checkout must be installed at
   exactly the pinned commits; a checkout ahead of them fails the toolchain check.
   Development only.
 

@@ -4,6 +4,21 @@ Stand: 21. Dezember 2026, ChargyGUI.TS gegen ChargyCore.TS 0.26.0 (Tag `v0.26.0`
 `f5b34cd5`; der npm-Tarball entsteht bytegleich aus einem sauberen Build des Tags,
 SHA-1 `72d56e82…`). Alle Verweise auf Core beziehen sich auf diesen Commit.
 
+> **Umgesetzt mit ChargyCore.TS 0.27.0** (Tag `v0.27.0`, `87fa74f`, 22. Dezember 2026; der
+> npm-Tarball entsteht bytegleich aus einem sauberen Build des Tags, SHA-1 `a4f212a8…`).
+> Core hat C1 bis C7 übernommen. C2 hat ein fünftes Feld bekommen: `signature` kennt auch
+> `notCheckable` (offene Frage 2), und `contentBasis` aus C3 steht als eigenes Feld daneben.
+> Erklärte Scheine nennt Core in `declaredMeters` und über `collectSessionDeclaredDCCs`
+> (C6). Ohne Richtlinie entstehen Bericht v6 und Entscheidungsprotokoll v2 (C7); nur
+> `dccTrust: null` schaltet die Prüfung ab.
+>
+> Die GUI zeigt seitdem je Schein die fünf Antworten, kennzeichnet nicht authentisierte
+> Inhalte vor den Angaben, auf die sie sich beziehen, und listet die erklärten Scheine
+> getrennt von den Prüfergebnissen. Der Übergangshinweis aus Abschnitt 5 bleibt nur für
+> Berichte bis v5 und für Hosts, die die Prüfung abschalten; im Live-Panel nennt er mit
+> `collectSessionDeclaredDCCs` jetzt auch Stationszähler. Der Text unten ist der Stand vom
+> 21. Dezember und bleibt als Begründung stehen.
+
 ## 1. Anlass
 
 Ein Digitaler Kalibrierschein (PTB DCC v3.4.0 oder `mCBOR-DCC`) sollte immer so weit

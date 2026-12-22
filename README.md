@@ -23,7 +23,8 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 
 ## Migrating from 0.8.x
 
-Use ChargyCore 0.26.x and WWCP/POI 0.8.x together. Applications that import
+Use ChargyCore 0.27.x and WWCP/POI 0.9.x together, on Node.js 24.11.0 or
+later. Applications that import
 either dependency directly should update their own ranges and lockfile too.
 Run `npm ls @open-charging-cloud/wwcp-poi` to check that the GUI and Core
 resolve one provider. The GUI re-exports Core at the package root and POI
@@ -38,6 +39,15 @@ verifier status, checkpoint policy and evidence fields required by those types.
 Core can reject older v4 reports containing unsigned station uncertainty or
 excluded loss terms. Preserve the original report and reprocess its original
 inputs when a new assessment is needed.
+
+Since ChargyCore 0.27 every calibration certificate (PTB DCC) a record declares
+is checked, with or without a DCC trust policy; without one Core writes report
+v6 and the session reads `not-evaluated`. Pass `dccTrust: null` to Core to
+switch the check off. `renderDCCVerificationView` shows Core's five answers
+per certificate (`binding`, `schema`, `signature`, `signer`, `contentBasis`),
+marks unauthenticated contents as such, and lists the declared certificates
+apart from the checked results. Hand-written DCC test inputs need
+`declaredMeters` and the five fields.
 
 ## Session verification
 
@@ -76,7 +86,7 @@ for each direction to see why a residual or verdict could not be established.
 
 ## Verification reports and evidence
 
-The locked ChargyCore 0.26.0 and WWCP/POI 0.8.0 provide report, replay and
+The locked ChargyCore 0.27.0 and WWCP/POI 0.9.0 provide report, replay and
 long-term verification APIs. Use `supportsVerificationEvidence()` to check
 the runtime. Pass original files to `VerificationReview.create`
 before parsing or expanding them. It snapshots byte ranges, order, media
@@ -271,7 +281,7 @@ replay reproduced the report.
 
 ## Scripts
 
-Use Node.js 24.0.0 or later for development. CI runs on Node 24 and 26.
+Use Node.js 24.11.0 or later for development. CI runs on Node 24.11.0, 24 and 26.
 Build and type checks use TypeScript 7.1.2 via [scripts/tsc.mjs](scripts/tsc.mjs).
 Use the npm scripts to select the compiler explicitly. Both versions install
 a binary named `tsc`. TypeScript 6.0.3 supplies the compiler API required by

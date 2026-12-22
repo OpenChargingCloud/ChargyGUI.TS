@@ -58,7 +58,7 @@ The Chargy stack is split into three distinct architectural layers:
 
 ## 3. TypeScript, ESLint & Packaging Rules
 
-- Use Node.js 24.0.0 or later. CI covers Node 24 and 26.
+- Use Node.js 24.11.0 or later (ChargyCore 0.27 and WWCP/POI 0.9 require it). CI covers Node 24.11.0, 24 and 26.
 - **Dual-Compiler Setup (`scripts/tsc.mjs`):**
   - `npm run typecheck` and `npm run build` invoke native TypeScript 7 (`typescript7`, `npm:typescript@7.1.2`) via `scripts/tsc.mjs`, while `typescript@6.0.3` remains installed for `typescript-eslint`. Do not remove either until `typescript-eslint` supports TS 7 natively.
 - **Strict Compiler Settings (`tsconfig.json`, `tsconfig.build.json`):**

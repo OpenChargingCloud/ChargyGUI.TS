@@ -18,7 +18,13 @@
 import {
     buildDCCSessionDetailSummary,
     normalizeExpectedDccHash,
+    type DCCBindingStatus,
+    type DCCContentBasis,
+    type DCCSchemaStatus,
+    type DCCSignatureIntegrity,
+    type DCCSignerTrust,
     type DCCVerificationOutcome,
+    type IDCCDeclaredMeterReference,
     type IDCCConnectorCheckDetailSummary,
     type IDCCEnergyBalanceDetailSummary,
     type IDCCMeterDetailSummary,
@@ -48,6 +54,8 @@ export interface DeclaredDCC {
     readonly meterId: string;
     readonly dccHash: string | null;
     readonly dccUrl: string | null;
+    /** The record embeds the certificate itself (Core's `IDCCDeclaredMeterReference`). */
+    readonly hasInlineXml?: boolean;
 }
 
 /** A declared digest in the form every other digest of the views uses, or the text as declared. */
@@ -66,6 +74,8 @@ function addDeclared(claims: DeclaredDCC[], role: DeclaredDCC['role'], meterId: 
 /**
  * The vehicle meter certificates Core names in a live EV result. Core resolves them from the
  * record while verifying the vehicle series; this function only collects what Core put there.
+ * Only for a session without its record: with one, Core's `collectSessionDeclaredDCCs` also
+ * names the certificates of the station meters.
  */
 export function declaredDCCs(result: IEVSessionVerificationResult): readonly DeclaredDCC[] {
     const claims: DeclaredDCC[] = [];
@@ -87,9 +97,11 @@ export function reportDeclaredDCCs(session: Pick<IVerificationReportSession, 'en
 }
 
 /**
- * Shows certificates the record names but Core did not check, because no laboratory keys were
- * configured. It says so, and keeps every declared value visibly apart from a checked result.
- * The source address is printed, not linked: a link chosen by the record proves nothing.
+ * Shows certificates the record names but Core did not check. Since Core 0.27.0 that happens only
+ * when no check was requested: a report archived without a DCC block (v5 and earlier, made
+ * without a DCC trust policy) or a host that switched the check off with `dccTrust: null`.
+ * It says so, and keeps every declared value visibly apart from a checked result. The source
+ * address is printed, not linked: a link chosen by the record proves nothing.
  */
 export function renderUnverifiedDCCNotice(claims: readonly DeclaredDCC[], doc: Document,
                                           options: IEVRenderOptions = {}): HTMLElement {
@@ -106,8 +118,8 @@ export function renderUnverifiedDCCNotice(claims: readonly DeclaredDCC[], doc: D
     badge.setAttribute('data-state', 'not-evaluated');
     badge.textContent = t('status.not-evaluated', 'Not evaluated', 'Nicht geprüft');
     root.appendChild(doc.createElement('p')).textContent = t('unverifiedNotice',
-        'The charging record names calibration certificates for these meters. They were not checked, because no keys of calibration laboratories were configured for the check. The values below are taken from the record and are not authenticated.',
-        'Der Ladedatensatz nennt für diese Zähler Kalibrierscheine. Sie wurden nicht geprüft, weil für die Prüfung keine Schlüssel von Kalibrierlaboren hinterlegt waren. Die folgenden Angaben stammen aus dem Datensatz und sind nicht authentifiziert.');
+        'The charging record names calibration certificates for these meters. No check of calibration certificates was requested when this result was produced, so they were not checked. The values below are taken from the record and are not authenticated.',
+        'Der Ladedatensatz nennt für diese Zähler Kalibrierscheine. Als dieses Ergebnis entstand, war keine Prüfung von Kalibrierscheinen angefordert, deshalb wurden sie nicht geprüft. Die folgenden Angaben stammen aus dem Datensatz und sind nicht authentifiziert.');
     for (const claim of claims) {
         const card = root.appendChild(doc.createElement('article'));
         card.className = 'dccMeterCard';
@@ -127,6 +139,9 @@ export function renderUnverifiedDCCNotice(claims: readonly DeclaredDCC[], doc: D
         if (claim.dccHash)
             field('declaredDigest', t('declaredDigest', 'Declared certificate digest', 'Angegebener Zertifikatsdigest'),
                 declaredDCCDigest(claim.dccHash));
+        if (claim.hasInlineXml === true)
+            card.appendChild(doc.createElement('p')).textContent = t('declaredInlineNotice',
+                'The record embeds the certificate itself.', 'Der Datensatz enthält den Kalibrierschein selbst.');
         if (claim.dccUrl) {
             field('declaredSource', t('declaredSource', 'Declared source', 'Angegebene Bezugsquelle'), claim.dccUrl);
             card.appendChild(doc.createElement('p')).textContent = t('declaredSourceNote',
@@ -144,10 +159,23 @@ interface NormalizedDirectionCalibration {
     readonly systematicBiasPercent: string | null;
 }
 
+/**
+ * The five independent answers Core 0.27.0 gives for every certificate. Reports up to v5 do not
+ * carry them; for those the view shows only the combined outcome, as those reports recorded it.
+ */
+interface DCCDimensions {
+    readonly binding: DCCBindingStatus;
+    readonly schema: DCCSchemaStatus;
+    readonly signature: DCCSignatureIntegrity;
+    readonly signer: DCCSignerTrust;
+    readonly contentBasis: DCCContentBasis;
+}
+
 interface NormalizedDCCMeter {
     readonly role: 'station' | 'vehicle';
     readonly meterId: string;
     readonly status: DCCVerificationOutcome;
+    readonly dimensions: DCCDimensions | null;
     readonly trusted: boolean;
     readonly sha256: string | null;
     readonly certificateId: string | null;
@@ -200,6 +228,7 @@ interface NormalizedConnectorCheck {
 
 interface NormalizedDCCSession {
     readonly status: IVerificationReportDCC['status'];
+    readonly declaredMeters: readonly IDCCDeclaredMeterReference[];
     readonly meters: readonly NormalizedDCCMeter[];
     readonly chargeBalance: NormalizedDCCBalance | null;
     readonly dischargeBalance: NormalizedDCCBalance | null;
@@ -228,6 +257,37 @@ const meterOutcomeLabels: Readonly<Record<DCCVerificationOutcome, readonly [stri
     expired: ['Expired', 'Abgelaufen'],
     'out-of-range': ['Calibrated operating range exceeded', 'Kalibrierter Betriebsbereich überschritten'],
     'uncertainty-understated': ['Declared uncertainty understated', 'Deklarierte Messunsicherheit unterschätzt']
+};
+
+const bindingLabels: Readonly<Record<DCCBindingStatus, readonly [string, string]>> = {
+    match: ['Matches the declared digest', 'Entspricht dem angegebenen Digest'],
+    mismatch: ['Does not match the declared digest', 'Entspricht nicht dem angegebenen Digest'],
+    undeclared: ['No digest declared', 'Kein Digest angegeben']
+};
+
+const schemaLabels: Readonly<Record<DCCSchemaStatus, readonly [string, string]>> = {
+    valid: ['Valid', 'Gültig'],
+    invalid: ['Invalid', 'Ungültig']
+};
+
+const signatureLabels: Readonly<Record<DCCSignatureIntegrity, readonly [string, string]>> = {
+    intact: ['Intact', 'Unversehrt'],
+    invalid: ['Invalid', 'Ungültig'],
+    unsigned: ['Unsigned', 'Unsigniert'],
+    // Core gives no single reason: a missing, broken or mismatching certificate, or no key material
+    // to check it with. The findings below name the reason.
+    notCheckable: ['Could not be checked', 'Nicht prüfbar']
+};
+
+const signerLabels: Readonly<Record<DCCSignerTrust, readonly [string, string]>> = {
+    trusted: ['Trusted laboratory key', 'Vertrauenswürdiger Laborschlüssel'],
+    unknown: ['Unknown signer', 'Unbekannter Unterzeichner'],
+    noTrustAnchors: ['No laboratory keys configured', 'Keine Laborschlüssel hinterlegt']
+};
+
+const contentBasisLabels: Readonly<Record<DCCContentBasis, readonly [string, string]>> = {
+    authenticated: ['Authenticated by a trusted laboratory', 'Durch ein vertrauenswürdiges Labor authentisiert'],
+    unauthenticated: ['Not authenticated', 'Nicht authentisiert']
 };
 
 const decisionLabels: Readonly<Record<IEnergyBudget['decision'], readonly [string, string]>> = {
@@ -262,6 +322,8 @@ function normalizeSummaryMeter(meter: IDCCMeterDetailSummary, violations: readon
         role: meter.role,
         meterId: meter.meterId,
         status: meter.status,
+        dimensions: { binding: meter.binding, schema: meter.schema, signature: meter.signature,
+                      signer: meter.signer, contentBasis: meter.contentBasis },
         trusted: meter.trusted,
         sha256: meter.sha256,
         certificateId: meter.certificateId,
@@ -306,10 +368,16 @@ function normalizeReportMeter(meter: IVerificationReportDCCMeter): NormalizedDCC
             coverageFactor: cal.coverageFactor,
             systematicBiasPercent: cal.systematicBiasPercent
         } : null;
+    // v6 records all five or none; a partial set would be a malformed report, shown as none.
+    const { binding, schema, signature, signer, contentBasis } = meter;
+    const dimensions = binding !== undefined && schema !== undefined && signature !== undefined &&
+        signer !== undefined && contentBasis !== undefined
+        ? { binding, schema, signature, signer, contentBasis } : null;
     return {
         role: meter.role,
         meterId: meter.meterId,
         status: meter.status,
+        dimensions,
         trusted: meter.trusted,
         sha256: meter.sha256,
         certificateId: meter.certificateId,
@@ -391,6 +459,7 @@ function normalizeDCCInput(input: DCCVerificationInput): NormalizedDCCSession {
         const summary = buildDCCSessionDetailSummary(input);
         return {
             status: summary.status,
+            declaredMeters: summary.declaredMeters,
             meters: summary.meters.map(m => normalizeSummaryMeter(
                 m,
                 (m.role === 'station' ? input.stationMeters : input.evMeters)[m.meterId]?.rangeViolations ?? []
@@ -404,6 +473,7 @@ function normalizeDCCInput(input: DCCVerificationInput): NormalizedDCCSession {
     if ('balances' in input) {
         return {
             status: input.status,
+            declaredMeters: input.declaredMeters ?? [],
             meters: input.meters.map(normalizeReportMeter),
             chargeBalance: normalizeReportBalance(input.balances.charge),
             dischargeBalance: normalizeReportBalance(input.balances.discharge),
@@ -413,6 +483,7 @@ function normalizeDCCInput(input: DCCVerificationInput): NormalizedDCCSession {
     }
     return {
         status: input.status,
+        declaredMeters: input.declaredMeters,
         meters: input.meters.map(m => normalizeSummaryMeter(m, [])),
         chargeBalance: normalizeSummaryBalance(input.chargeBalance),
         dischargeBalance: normalizeSummaryBalance(input.dischargeBalance),
@@ -468,8 +539,8 @@ export function renderDCCVerificationView(
 
     root.appendChild(doc.createElement('p')).textContent = t(
         'scopeNotice',
-        'Checked against locally configured calibration laboratory keys, device binding, operating ranges and GUM uncertainty. Untrusted signers or range violations grant no calibration authority; calibration checks do not verify tariff or billing calculations.',
-        'Geprüft gegen lokal konfigurierte Kalibrierlabor-Schlüssel, Gerätebindung, Betriebsbereiche und GUM-Messunsicherheit. Nicht vertrauenswürdige Unterzeichner oder Bereichsüberschreitungen begründen kein Kalibriervertrauen; Kalibrierprüfungen belegen keine Tarif- oder Abrechnungskorrektheit.'
+        'Every declared certificate is checked for its digest, schema and signature, and whether a locally configured calibration laboratory key signed it; then device binding, operating ranges and GUM uncertainty. Only a trusted laboratory key makes its contents authoritative. Unknown signers or range violations grant no calibration authority; calibration checks do not verify tariff or billing calculations.',
+        'Jeder angegebene Kalibrierschein wird auf Digest, Schema und Signatur geprüft und darauf, ob ein lokal hinterlegter Kalibrierlabor-Schlüssel ihn signiert hat; danach Gerätebindung, Betriebsbereiche und GUM-Messunsicherheit. Erst ein vertrauenswürdiger Laborschlüssel macht seinen Inhalt maßgeblich. Unbekannte Unterzeichner oder Bereichsüberschreitungen begründen kein Kalibriervertrauen; Kalibrierprüfungen belegen keine Tarif- oder Abrechnungskorrektheit.'
     );
 
     const yesNo = (flag: boolean): string => flag ? t('yes', 'Yes', 'Ja') : t('no', 'No', 'Nein');
@@ -482,6 +553,9 @@ export function renderDCCVerificationView(
     const findings = (parent: HTMLElement, heading: string, codes: readonly string[]): void => {
         appendFindingCodes(parent, doc, heading, codes, options.localize);
     };
+
+    if (model.declaredMeters.length > 0)
+        root.appendChild(renderDeclaredMeters(model.declaredMeters, doc, t));
 
     for (const meter of model.meters) {
         const card = root.appendChild(doc.createElement('article'));
@@ -508,6 +582,31 @@ export function renderDCCVerificationView(
             t('outcome.' + meter.status, outcomeEn, outcomeDe));
         field('trusted', t('trusted', 'Calibration trusted locally', 'Kalibrierung lokal vertrauenswürdig'),
             yesNo(meter.trusted));
+
+        const dims = meter.dimensions;
+        if (dims) {
+            card.setAttribute('data-content-basis', dims.contentBasis);
+            const answer = (key: string, label: [string, string, string],
+                            table: Readonly<Record<string, readonly [string, string]>>, value: string): void => {
+                const [en, de] = table[value] ?? [value, value];
+                field(key, t(label[0], label[1], label[2]), t(key + '.' + value, en, de));
+            };
+            answer('binding', ['binding', 'Declared digest', 'Angegebener Digest'], bindingLabels, dims.binding);
+            answer('schema', ['schema', 'DCC schema', 'DCC-Schema'], schemaLabels, dims.schema);
+            answer('signature', ['signature', 'Signature', 'Signatur'], signatureLabels, dims.signature);
+            answer('signer', ['signer', 'Signer', 'Unterzeichner'], signerLabels, dims.signer);
+            answer('contentBasis', ['contentBasis', 'Certificate contents', 'Inhalt des Kalibrierscheins'],
+                contentBasisLabels, dims.contentBasis);
+            // Core shows the descriptive values of every schema-valid certificate. Without a trusted
+            // laboratory key behind them they are what the certificate says, not what anyone vouches for.
+            if (dims.contentBasis === 'unauthenticated') {
+                const note = card.insertBefore(doc.createElement('p'), list);
+                note.className = 'dccUnauthenticatedNotice';
+                note.textContent = t('unauthenticatedNotice',
+                    'No trusted laboratory key stands behind this certificate. The certificate details shown here are what it states; they are not authenticated and grant no calibration authority.',
+                    'Hinter diesem Kalibrierschein steht kein vertrauenswürdiger Laborschlüssel. Die hier gezeigten Angaben sind das, was er aussagt; sie sind nicht authentisiert und begründen kein Kalibriervertrauen.');
+            }
+        }
 
         if (meter.certificateId)
             field('certificateId', t('certificateId', 'Certificate ID', 'Zertifikatskennung'), meter.certificateId);
@@ -673,6 +772,44 @@ export function renderDCCVerificationView(
 }
 
 /**
+ * What the charging record names, as Core lists it in `declaredMeters`: a claim of the record,
+ * printed beside the checked results and never mixed into them. Addresses are text, not links.
+ */
+function renderDeclaredMeters(declared: readonly IDCCDeclaredMeterReference[], doc: Document,
+                              t: (key: string, en: string, de: string) => string): HTMLElement {
+    const block = doc.createElement('section');
+    block.className = 'dccDeclaredMeters';
+    block.appendChild(doc.createElement('h5')).textContent = t('declaredHeading',
+        'Certificates named by the charging record', 'Vom Ladedatensatz genannte Kalibrierscheine');
+    const list = block.appendChild(doc.createElement('ul'));
+    for (const meter of declared) {
+        const item = list.appendChild(doc.createElement('li'));
+        item.setAttribute('data-role', meter.role);
+        item.setAttribute('data-meter', meter.meterId);
+        item.appendChild(doc.createTextNode((meter.role === 'station'
+            ? t('role.station', 'Station meter', 'Stationszähler')
+            : t('role.vehicle', 'Vehicle meter', 'Fahrzeugzähler')) + ' · ' + meter.meterId));
+        const parts: [string, string][] = [];
+        if (meter.dccHash) parts.push(['declaredDigest', declaredDCCDigest(meter.dccHash)]);
+        if (meter.dccUrl) parts.push(['declaredSource', meter.dccUrl]);
+        for (const [key, value] of parts) {
+            item.appendChild(doc.createTextNode(' · '));
+            const code = item.appendChild(doc.createElement('code'));
+            code.setAttribute('data-field', key);
+            code.textContent = value;
+        }
+        if (meter.hasInlineXml)
+            item.appendChild(doc.createTextNode(' · ' + t('declaredInline',
+                'certificate embedded in the record', 'Kalibrierschein im Datensatz eingebettet')));
+    }
+    if (declared.some(meter => meter.dccUrl))
+        block.appendChild(doc.createElement('p')).textContent = t('declaredSourceNote',
+            'The address alone proves nothing. Only a certificate checked against a laboratory key does.',
+            'Die Adresse allein belegt nichts. Das tut erst ein gegen einen Laborschlüssel geprüfter Kalibrierschein.');
+    return block;
+}
+
+/**
  * The code always stays visible, so a reader can cite it. The explanation comes from the host's
  * `localize`, which resolves Core's bare `i18n.json` keys (`DCC_*`); GUI prose stays out of Core.
  */
@@ -707,7 +844,8 @@ export function renderReportDCCVerification(report: {
     const root = doc.createElement('section');
     root.className = 'dccReportVerification';
     if (!session.dccVerification) {
-        // Without a DCC trust policy the report has no DCC block; name what the record declared.
+        // No DCC block: a report up to v5 made without a DCC trust policy, or the check was switched
+        // off. Name what the record declared, read from the calibration entries of its balances.
         const claims = reportDeclaredDCCs(session);
         if (claims.length) root.appendChild(renderUnverifiedDCCNotice(claims, doc, options));
         return root;

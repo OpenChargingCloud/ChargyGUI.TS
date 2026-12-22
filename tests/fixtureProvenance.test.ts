@@ -96,27 +96,36 @@ describe('verification report fixture provenance', () => {
 });
 
 /**
- * The PTB DCC inputs are copied from ChargyCore.TS; the v5 report next to them is not. It is
+ * The PTB DCC inputs are copied from ChargyCore.TS; the v6 report next to them is not. It is
  * rebuilt here from exactly those inputs with the installed Core, and must come out byte for
- * byte, so the archived report the compatibility test pins is a product of this build.
+ * byte, so the report the compatibility test pins is a product of this build. The v5 report an
+ * earlier Core made from the same inputs stays as an archive, pinned by its digest.
  */
 describe('PTB DCC fixture provenance', () => {
 
     const dcc = fileURLToPath(new URL('./fixtures/DCC/', import.meta.url));
     const source = JSON.parse(readFileSync(join(dcc, 'SOURCE.json'), 'utf8')) as {
         readonly sourceCommit: string; readonly files: Readonly<Record<string, string>>; readonly generated: readonly string[];
+        readonly archived: Readonly<Record<string, { readonly coreVersion: string; readonly sha256: string }>>;
     };
     const relativeFiles = filesUnder(dcc).map(file => relative(dcc, file).split(sep).join(posix.sep));
 
     test('the inputs are the unchanged copy SOURCE.json describes, and nothing else lies there', () => {
         expect(relativeFiles.filter(name => name !== 'SOURCE.json').sort())
-            .toEqual([...Object.keys(source.files), ...source.generated].sort());
+            .toEqual([...Object.keys(source.files), ...source.generated, ...Object.keys(source.archived)].sort());
         for (const [ name, digest ] of Object.entries(source.files))
             expect(sha256(readFileSync(join(dcc, name))), name + ' was edited or replaced').toBe(digest);
+        for (const [ name, archive ] of Object.entries(source.archived)) {
+            expect(sha256(readFileSync(join(dcc, name))), name + ' was edited or replaced').toBe(archive.sha256);
+            // An archive is what an older Core made; the installed one would not make it again.
+            expect(archive.coreVersion).not.toBe(corePackage.version);
+            expect((JSON.parse(readFileSync(join(dcc, name), 'utf8')) as { software: { version: string } }).software.version)
+                .toBe(archive.coreVersion);
+        }
         expect(source.sourceCommit).toMatch(/^[0-9a-f]{7,64}$/u);
     });
 
-    test('the installed chargy-core rebuilds the archived v5 report from them byte for byte', async () => {
+    test('the installed chargy-core rebuilds the v6 report from them byte for byte', async () => {
         const scenario = 'dc-overbilling-60kwh';
         const input = (name: string): Uint8Array => Uint8Array.from(readFileSync(join(dcc, scenario, name)));
         const text = (name: string): string => readFileSync(join(dcc, scenario, name), 'utf8');

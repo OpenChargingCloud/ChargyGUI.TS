@@ -339,7 +339,7 @@ it('shows what will be signed before signing, then sends and checks the service 
     answer.remove();
 }, 20000);
 
-it('shows a v5 report with PTB DCC results in Chromium and links a reading to its DCC-backed balance', async () => {
+it('shows a v6 report with PTB DCC results in Chromium and links a reading to its DCC-backed balance', async () => {
     const url = new URL('./fixtures/DCC/dc-overbilling-60kwh.report.json', import.meta.url);
     const archived = VerificationReview.openReport(await (await fetch(url)).text());
     // A laboratory name is free text in the certificate. Markup in it must reach the page as text.

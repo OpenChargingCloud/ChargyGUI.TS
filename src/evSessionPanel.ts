@@ -15,10 +15,11 @@
  * limitations under the License.
  */
 
-import type {
-    IChargingSession,
-    IDualCTRMergeResult,
-    IEVSessionVerificationResult
+import {
+    collectSessionDeclaredDCCs,
+    type IChargingSession,
+    type IDualCTRMergeResult,
+    type IEVSessionVerificationResult
 } from "@open-charging-cloud/chargy-core";
 import { clearElement } from "./domHelpers.js";
 import { declaredDCCs, renderDCCVerificationView, renderUnverifiedDCCNotice } from "./dccVerificationView.js";
@@ -130,8 +131,9 @@ export class EVSessionPanel {
             );
         }
 
-        // 2b. PTB Digital Calibration Certificates (DCC v3.4.0 / mCBOR-DCC). Core checks them only
-        //     with a DCC trust policy; without one, name the declared certificates as unchecked.
+        // 2b. PTB Digital Calibration Certificates (DCC v3.4.0 / mCBOR-DCC). Since Core 0.27.0 they
+        //     are checked whenever the record declares one, laboratory keys or not; only a host that
+        //     switched the check off (dccTrust: null) gets no result, and then they are named as unchecked.
         if (verificationResult.dccVerification !== undefined) {
             this.root.appendChild(
                 renderDCCVerificationView(
@@ -141,7 +143,11 @@ export class EVSessionPanel {
                 )
             );
         } else {
-            const claims = declaredDCCs(verificationResult);
+            // Core names the declared certificates of station and vehicle meters from the record;
+            // without the record only the vehicle meters of the EV result are known.
+            const claims = session.ctr !== undefined
+                ? collectSessionDeclaredDCCs(session, session.ctr)
+                : declaredDCCs(verificationResult);
             if (claims.length > 0)
                 this.root.appendChild(renderUnverifiedDCCNotice(claims, doc, this.options));
         }

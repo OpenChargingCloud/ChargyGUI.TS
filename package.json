@@ -62,15 +62,15 @@
     "prepublishOnly": "npm run verify"
   },
   "dependencies": {
-    "@noble/hashes": "^2.5.0",
-    "@open-charging-cloud/chargy-core": "^0.26.0",
-    "@open-charging-cloud/wwcp-poi": "^0.8.0"
+    "@noble/hashes": "^2.5.1",
+    "@open-charging-cloud/chargy-core": "^0.27.0",
+    "@open-charging-cloud/wwcp-poi": "^0.9.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@oozcitak/dom": "5.2.1",
     "@types/node": "^26.6.12",
-    "@vanaheimr/cose": "0.17.0",
+    "@vanaheimr/cose": "0.20.0",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "ajv": "8.20.0",
@@ -88,7 +88,7 @@
     "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.11.0"
   },
   "publishConfig": {
     "access": "public"

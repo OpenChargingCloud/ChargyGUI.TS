@@ -3,15 +3,20 @@ import { DOMImplementation } from '@oozcitak/dom';
 import { DCCSignatureAlgorithm } from '@vanaheimr/dcc';
 import { describe, expect, test } from 'vitest';
 import {
+    collectDocumentPublicKeys,
+    createVerificationReport,
     dccFindingCodes,
     declaredDCCDigest,
     declaredDCCs,
     EVSessionPanel,
     renderDCCVerificationView,
     renderReportDCCVerification,
+    renderUnverifiedDCCNotice,
     renderVerificationReview,
     reportDeclaredDCCs,
+    serializeVerificationReport,
     VerificationReview,
+    type IChargeTransparencyRecord,
     type IDCCSessionDetailSummary,
     type IDCCVerificationResult,
     type IEVSessionVerificationResult,
@@ -35,7 +40,7 @@ function byClass(root: Element, name: string): Element[] {
         .filter(element => (element.getAttribute('class') ?? '').split(' ').includes(name));
 }
 
-describe('Declared but unchecked calibration certificates (no DCC trust policy)', () => {
+describe('Declared but unchecked calibration certificates (check switched off, or a report up to v5)', () => {
 
     const hex = 'C'.repeat(64);
     const balance = (vehicleMeterId: string, dccHash: string | null, dccUrl: string | null): IMetrologicalBalance => ({
@@ -82,7 +87,7 @@ describe('Declared but unchecked calibration certificates (no DCC trust policy)'
         expect(byClass(notice, 'dccMeterCard').map(card => card.getAttribute('data-trusted'))).toEqual(['false', 'false']);
         const text = notice.textContent;
         expect(text).toContain(de ? 'Nicht geprüft' : 'Not evaluated');
-        expect(text).toContain(de ? 'keine Schlüssel von Kalibrierlaboren hinterlegt' : 'no keys of calibration laboratories');
+        expect(text).toContain(de ? 'war keine Prüfung von Kalibrierscheinen angefordert' : 'No check of calibration certificates was requested');
         expect(text).toContain(de ? 'nicht authentifiziert' : 'not authenticated');
         expect(text).toContain('SHA-256:' + hex.toLowerCase());
         expect(text).toContain('not-a-digest');
@@ -103,10 +108,29 @@ describe('Declared but unchecked calibration certificates (no DCC trust policy)'
         const panel = new EVSessionPanel(root);
         panel.render({ '@id': 'urn:session:plain-ev' }, { ...unchecked, evMeasurementResults: [], reconciliationResult: undefined });
         expect(byClass(root, 'dccVerification')).toHaveLength(0);
-        const checked: ISessionDCCVerificationResult = { status: 'not-evaluated', stationMeters: {}, evMeters: {}, findings: [] };
+        const checked: ISessionDCCVerificationResult = { status: 'not-evaluated', declaredMeters: [], stationMeters: {}, evMeters: {}, findings: [] };
         panel.render({ '@id': 'urn:session:checked' }, { ...unchecked, dccVerification: checked });
         expect(byClass(root, 'dccUnverified')).toHaveLength(0);
         expect(byClass(root, 'dccVerification')).toHaveLength(1);
+    });
+
+    test('with its record the panel also names a station meter certificate, as Core collects it', () => {
+        const record = JSON.parse(readFileSync('tests/fixtures/DCC/dc-overbilling-60kwh/session.json', 'utf8')) as IChargeTransparencyRecord;
+        const [first] = record.chargingSessions ?? [];
+        if (!first) throw new Error('Missing session');
+        const root = doc.createElement('div');
+        // dccTrust: null switches the check off, so Core returns no DCC result for the session.
+        new EVSessionPanel(root, { language: 'en' }).render({ ...first, ctr: record },
+            { ...unchecked, evMeasurementResults: [], reconciliationResult: undefined });
+        const [notice] = byClass(root, 'dccUnverified');
+        if (!notice) throw new Error('Missing notice for declared certificates');
+        expect(byClass(notice, 'dccMeterCard').map(card => card.getAttribute('data-role'))).toEqual(['station', 'vehicle']);
+        expect(notice.textContent).toContain('Station meter · DE-PTB-DC-2026-8801');
+        expect(notice.textContent).toContain('SHA-256:7d562116c64db2821aba03ad2e38dcd8ef889fa1a573ca524457ec46d09d3dbb');
+        // A certificate the record embeds is named as such, even without digest or address.
+        const inline = renderUnverifiedDCCNotice([{ role: 'station', meterId: 'ST-9', dccHash: null, dccUrl: null, hasInlineXml: true }], doc);
+        expect(inline.textContent).toContain('The record embeds the certificate itself.');
+        expect(inline.getElementsByTagName('dd').length).toBe(0);
     });
 
     test('a stored report without a DCC block names the declared certificate of its balance', () => {
@@ -122,8 +146,8 @@ describe('Declared but unchecked calibration certificates (no DCC trust policy)'
         expect(notice.textContent).toContain('Fahrzeugzähler · urn:meter:ev:fixture:1');
         expect(notice.textContent).toContain('https://dcc.example/ev.xml');
         // A report with a checked DCC block never shows the notice.
-        const v5 = VerificationReview.openReport(readFileSync('tests/fixtures/DCC/dc-overbilling-60kwh.report.json', 'utf8'));
-        expect(byClass(renderVerificationReview(v5, doc), 'dccUnverified')).toHaveLength(0);
+        const v6 = VerificationReview.openReport(readFileSync('tests/fixtures/DCC/dc-overbilling-60kwh.report.json', 'utf8'));
+        expect(byClass(renderVerificationReview(v6, doc), 'dccUnverified')).toHaveLength(0);
         // And the unchanged v4 fixture declares nothing, so it shows no DCC section at all.
         const plain = VerificationReview.openReport(readFileSync('tests/fixtures/ev.report.json', 'utf8'));
         expect(byClass(renderVerificationReview(plain, doc), 'dccVerification')).toHaveLength(0);
@@ -131,15 +155,15 @@ describe('Declared but unchecked calibration certificates (no DCC trust policy)'
 
 });
 
-describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationReport v5', () => {
+describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationReport v6', () => {
 
-    test.each(['en', 'de-DE'] as const)('renders archived v5 DCC report metadata, meters, balance and reading traces (%s)', language => {
+    test.each(['en', 'de-DE'] as const)('renders archived v6 DCC report metadata, meters, balance and reading traces (%s)', language => {
         const de = language === 'de-DE';
         const review = VerificationReview.openReport(readFileSync('tests/fixtures/DCC/dc-overbilling-60kwh.report.json', 'utf8'));
         const root = renderVerificationReview(review, doc, { language });
 
         expect(root.getElementsByTagName('h3').item(0)?.textContent).toBe(
-            (de ? 'Prüfbericht' : 'Verification report') + ' · v5'
+            (de ? 'Prüfbericht' : 'Verification report') + ' · v6'
         );
 
         // Algorithm name belongs in the digest value, never in a <dt> label.
@@ -161,6 +185,24 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
         expect(text).toContain('1.2 kWh');
         expect(text).toContain('DCC_BALANCE_NON_CONFORMING');
 
+        // v6 records the five answers of each certificate; both are signed by a trusted laboratory.
+        const cards = byClass(root, 'dccMeterCard');
+        expect(cards.map(card => card.getAttribute('data-content-basis'))).toEqual(['authenticated', 'authenticated']);
+        expect(fields(cards[0] ?? root)).toMatchObject(de
+            ? { binding: 'Entspricht dem angegebenen Digest', schema: 'Gültig', signature: 'Unversehrt',
+                signer: 'Vertrauenswürdiger Laborschlüssel', contentBasis: 'Durch ein vertrauenswürdiges Labor authentisiert' }
+            : { binding: 'Matches the declared digest', schema: 'Valid', signature: 'Intact',
+                signer: 'Trusted laboratory key', contentBasis: 'Authenticated by a trusted laboratory' });
+        expect(byClass(root, 'dccUnauthenticatedNotice')).toHaveLength(0);
+        // And what the record declared, listed apart from the checked results.
+        const [declared] = byClass(root, 'dccDeclaredMeters');
+        if (!declared) throw new Error('Missing declared certificates');
+        expect(Array.from(declared.getElementsByTagName('li')).map(li => li.getAttribute('data-meter')))
+            .toEqual(['DE-PTB-DC-2026-8801', 'EV-INLET-REF-4401']);
+        expect(declared.textContent).toContain('SHA-256:7d562116c64db2821aba03ad2e38dcd8ef889fa1a573ca524457ec46d09d3dbb');
+        expect(declared.textContent).toContain('https://dcc.open.charging.cloud/DE-DAKKS-DC-2026-8801.dcc.xml');
+        expect(declared.getElementsByTagName('a').length).toBe(0);
+
         // Expand reading traces and inspect DCC-backed balance link
         const traces = Array.from(root.getElementsByTagName('details'))
             .find(el => el.className === 'measurementTraces');
@@ -181,6 +223,11 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
     test('renders live ISessionDCCVerificationResult with PQC/unsigned profiles, V2G bias, range violations, degraded HPC connector and XSS neutralization', () => {
         const stationMeter: IDCCVerificationResult = {
             status: 'out-of-range',
+            binding: 'match',
+            schema: 'valid',
+            signature: 'intact',
+            signer: 'unknown',
+            contentBasis: 'unauthenticated',
             trusted: false,
             sha256: 'a'.repeat(64),
             certificateId: 'CERT-<img src=x onerror=alert(1)>',
@@ -230,6 +277,11 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
 
         const vehicleMeter: IDCCVerificationResult = {
             status: 'unsigned',
+            binding: 'undeclared',
+            schema: 'valid',
+            signature: 'unsigned',
+            signer: 'noTrustAnchors',
+            contentBasis: 'unauthenticated',
             trusted: false,
             sha256: null,
             certificateId: null,
@@ -253,6 +305,11 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
 
         const liveResult: ISessionDCCVerificationResult = {
             status: 'invalid',
+            declaredMeters: [
+                { role: 'station', meterId: 'ST-01', dccHash: 'sha256:' + 'a'.repeat(64),
+                  dccUrl: 'https://dcc.example/<img src=x onerror=alert(2)>.xml', hasInlineXml: false },
+                { role: 'vehicle', meterId: 'EV-01', dccHash: null, dccUrl: null, hasInlineXml: true }
+            ],
             stationMeters: { 'ST-01': stationMeter },
             evMeters: { 'EV-01': vehicleMeter },
             chargeBalance: {
@@ -326,6 +383,53 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
         expect(text).toContain('864 W');
         expect(text).toContain('0.432 kWh');
         expect(text).toContain('Erhöhter Kontakt- / Kabelwiderstand');
+
+        // Both certificates lack a trusted laboratory key, so both say their contents are unauthenticated.
+        const cards = byClass(root, 'dccMeterCard');
+        expect(cards.map(card => card.getAttribute('data-content-basis'))).toEqual(['unauthenticated', 'unauthenticated']);
+        expect(byClass(root, 'dccUnauthenticatedNotice')).toHaveLength(2);
+        expect(fields(cards[0] ?? root)).toMatchObject({ binding: 'Entspricht dem angegebenen Digest', signature: 'Unversehrt',
+            signer: 'Unbekannter Unterzeichner', contentBasis: 'Nicht authentisiert' });
+        expect(fields(cards[1] ?? root)).toMatchObject({ binding: 'Kein Digest angegeben', signature: 'Unsigniert',
+            signer: 'Keine Laborschlüssel hinterlegt' });
+        expect(text).toContain('nicht authentisiert und begründen kein Kalibriervertrauen');
+        const [declared] = byClass(root, 'dccDeclaredMeters');
+        expect(declared?.textContent).toContain('https://dcc.example/<img src=x onerror=alert(2)>.xml');
+        expect(declared?.textContent).toContain('Fahrzeugzähler · EV-01 · Kalibrierschein im Datensatz eingebettet');
+    });
+
+    test.each(['en', 'de'] as const)('shows a signature that could not be checked, with the finding that says why (%s)', language => {
+        const de = language === 'de';
+        const summary: IDCCSessionDetailSummary = {
+            status: 'warning', totalMetersCount: 1, verifiedMetersCount: 0,
+            quantumResistantMetersCount: 0, hybridProtectedMetersCount: 0,
+            declaredMeters: [{ role: 'vehicle', meterId: 'EV-9', dccHash: 'not-a-digest', dccUrl: null, hasInlineXml: false }],
+            meters: [{
+                role: 'vehicle', meterId: 'EV-9', status: 'untrusted-signer', binding: 'match', schema: 'valid',
+                signature: 'notCheckable', signer: 'unknown', contentBasis: 'unauthenticated', trusted: false,
+                sha256: null, certificateId: 'C-9', schemaVersion: '3.4.0', laboratoryName: null, laboratoryCode: null,
+                beginPerformanceDate: null, endPerformanceDate: null, validUntilDate: null,
+                signatureAlgorithms: ['p256'], isHybridProtected: false, isQuantumResistant: false,
+                matchedItemIdentifications: [], matchedModel: null, matchedFirmwareVersions: [],
+                calibratedRangesCount: 0, rangeViolationsCount: 0, uncertaintyConsistent: true,
+                findingCodes: ['DCC_UNTRUSTED_SIGNER']
+            }],
+            findingCodes: []
+        };
+        const view = renderDCCVerificationView(summary, doc, { language });
+        expect(fields(view)).toMatchObject({
+            signature: de ? 'Nicht prüfbar' : 'Could not be checked',
+            contentBasis: de ? 'Nicht authentisiert' : 'Not authenticated'
+        });
+        expect(view.textContent).toContain('DCC_UNTRUSTED_SIGNER');
+        // The unauthenticated note comes before the certificate details it qualifies.
+        const [card] = byClass(view, 'dccMeterCard');
+        const children = Array.from(card?.childNodes ?? []).map(node => (node as Element).tagName.toLowerCase());
+        expect(children.slice(0, 3)).toEqual(['h5', 'p', 'dl']);
+        const [declared] = byClass(view, 'dccDeclaredMeters');
+        expect(declared?.textContent).toContain('not-a-digest');
+        // No address declared, so no note about addresses.
+        expect(declared?.getElementsByTagName('p').length).toBe(0);
     });
 
     test('renders IDCCSessionDetailSummary with host localization override, range violation count and older report fallback', () => {
@@ -335,10 +439,16 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
             verifiedMetersCount: 1,
             quantumResistantMetersCount: 0,
             hybridProtectedMetersCount: 0,
+            declaredMeters: [],
             meters: [{
                 role: 'station',
                 meterId: 'M-1',
                 status: 'verified',
+                binding: 'match',
+                schema: 'valid',
+                signature: 'intact',
+                signer: 'trusted',
+                contentBasis: 'authenticated',
                 trusted: true,
                 sha256: 'SHA-256:' + 'b'.repeat(64),
                 certificateId: 'C-1',
@@ -388,6 +498,35 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
         expect(renderReportDCCVerification(mixedReport, 1, doc).getAttribute('class')).toBe('dccReportVerification');
         expect(renderReportDCCVerification(mixedReport, 1, doc).textContent).toContain('Not evaluated');
         expect(() => renderReportDCCVerification(mixedReport, 2, doc)).toThrow(RangeError);
+    });
+
+    test.each(['en', 'de'] as const)('without laboratory keys the certificates are checked and shown as unauthenticated (%s)', async language => {
+        const de = language === 'de';
+        // Core 0.27.0 checks every declared certificate even without a DCC trust policy.
+        const scenario = 'tests/fixtures/DCC/dc-overbilling-60kwh/';
+        const input = (name: string): Uint8Array => Uint8Array.from(readFileSync(scenario + name));
+        const report = await createVerificationReport([
+            { name: 'session.json', type: 'application/json', data: input('session.json') },
+            { name: 'station-meter-dcc.xml', type: 'application/xml', data: input('station-meter-dcc.xml') },
+            { name: 'ev-inlet-meter-dcc.xml', type: 'application/xml', data: input('ev-inlet-meter-dcc.xml') }
+        ], {
+            evPublicKeys: collectDocumentPublicKeys(JSON.parse(readFileSync(scenario + 'session.json', 'utf8')) as IChargeTransparencyRecord)
+        });
+        const review = VerificationReview.openReport(serializeVerificationReport(report));
+        const root = renderVerificationReview(review, doc, { language });
+        expect(byClass(root, 'dccUnverified')).toHaveLength(0);
+        const [dcc] = byClass(root, 'dccVerification');
+        if (!dcc) throw new Error('Missing DCC section');
+        expect(dcc.getAttribute('data-state')).toBe('not-evaluated');
+        const cards = byClass(dcc, 'dccMeterCard');
+        expect(cards.map(card => card.getAttribute('data-trusted'))).toEqual(['false', 'false']);
+        expect(cards.map(card => card.getAttribute('data-content-basis'))).toEqual(['unauthenticated', 'unauthenticated']);
+        expect(byClass(dcc, 'dccUnauthenticatedNotice')).toHaveLength(2);
+        expect(fields(cards[0] ?? dcc)).toMatchObject(de
+            ? { signature: 'Unversehrt', signer: 'Keine Laborschlüssel hinterlegt', contentBasis: 'Nicht authentisiert' }
+            : { signature: 'Intact', signer: 'No laboratory keys configured', contentBasis: 'Not authenticated' });
+        expect(dcc.textContent).toContain('DCC_NO_TRUST_ANCHORS');
+        expect(dcc.textContent).toContain(de ? 'Nicht geprüft' : 'Not evaluated');
     });
 
     test('synchronizes all 22 bilingual PTB DCC finding codes into dist/core/i18n.json', () => {

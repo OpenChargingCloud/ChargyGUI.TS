@@ -174,36 +174,44 @@ if (process.argv[3]) {
             verifiers: [createWWCPPOIEvidenceVerifier(policy)] }
     });
     const decode = file => new TextDecoder().decode(file.data);
-    // Report v5: the PTB DCC scenario of Core's own fixtures, with the trust policy chosen here.
+    // Report v6: the PTB DCC scenario of Core's own fixtures, with the trust policy chosen here.
     const dcc = 'DCC/dc-overbilling-60kwh/';
     const dccInputs = ['session.json', 'station-meter-dcc.xml', 'ev-inlet-meter-dcc.xml'].map(name =>
         ({ name, type: name.endsWith('.xml') ? 'application/xml' : 'application/json', data: sample(dcc + name)[0].data }));
-    const v5 = await createVerificationReport(dccInputs, {
-        validationRules: { chargingSession: { energyBalance: { tolerance: '1.2 kWh', coverageFactor: '2', unlistedCorrelations: 'independent' } } },
-        evPublicKeys: collectDocumentPublicKeys(JSON.parse(dccInputs[0].data)),
+    const dccRules = { chargingSession: { energyBalance: { tolerance: '1.2 kWh', coverageFactor: '2', unlistedCorrelations: 'independent' } } };
+    const dccKeys = collectDocumentPublicKeys(JSON.parse(dccInputs[0].data));
+    const v6 = await createVerificationReport(dccInputs, {
+        validationRules: dccRules, evPublicKeys: dccKeys,
         dccTrust: JSON.parse(sample(dcc + 'dcc-trust-policy.json')[0].data)
     });
-    assert.match(v5.policy.dccTrustSha256, /^[0-9a-f]{64}$/u);
-    assert.equal(v5.sessions[0].dccVerification.balances.charge.budget.decision, 'nonConforming');
-    const dccView = renderReportDCCVerification(v5, 0, doc, { language: 'de' });
+    assert.match(v6.policy.dccTrustSha256, /^[0-9a-f]{64}$/u);
+    assert.equal(v6.sessions[0].dccVerification.balances.charge.budget.decision, 'nonConforming');
+    const dccView = renderReportDCCVerification(v6, 0, doc, { language: 'de' });
     assert.match(dccView.textContent, /Digitale Kalibrierscheine/);
     assert.match(dccView.textContent, /Hybrid Post-Quanten und klassisch/);
     assert.match(dccView.textContent, /Nicht konform/);
+    assert.match(dccView.textContent, /Durch ein vertrauenswürdiges Labor authentisiert/);
     assert.equal(renderReportDCCVerification(v4, 0, doc).childNodes.length, 0);
-    for (const [i, report] of [energy, v2, v3, v4, v5].entries()) {
-        assert.ok(report['@context'].endsWith('/v' + (i + 1)));
+    // Without laboratory keys Core 0.27 still checks the certificates and says their contents are unauthenticated.
+    const untrusted = await createVerificationReport(dccInputs, { validationRules: dccRules, evPublicKeys: dccKeys });
+    assert.equal(untrusted.sessions[0].dccVerification.status, 'not-evaluated');
+    const untrustedView = renderReportDCCVerification(untrusted, 0, doc, { language: 'de' });
+    assert.match(untrustedView.textContent, /Keine Laborschlüssel hinterlegt/);
+    assert.match(untrustedView.textContent, /nicht authentisiert und begründen kein Kalibriervertrauen/);
+    for (const [report, version] of [[energy, 1], [v2, 2], [v3, 3], [v4, 4], [v6, 6]]) {
+        assert.ok(report['@context'].endsWith('/v' + version));
         const review = VerificationReview.openReport(serializeVerificationReport(report));
         const traces = measurementTraces(review, 0);
         assert.ok(traces.length);
         for (const trace of traces) {
             assert.equal(reportValueAt(review.report, trace.pointer), trace.reading);
             assert.equal(trace.reportSha256, review.decisionLog.reportSha256);
-            if (i === 1 || i === 2) {
+            if (version === 2 || version === 3) {
                 assert.equal(trace.keyAssociation, 'matched');
                 assert.equal(trace.keyDocument.documentSha256, trace.reading.ocmf.documentSha256);
             }
-            if (i === 3) assert.equal(trace.balance, review.report.sessions[0].energyBalances.charge);
-            if (i === 4) {
+            if (version === 4) assert.equal(trace.balance, review.report.sessions[0].energyBalances.charge);
+            if (version === 6) {
                 assert.equal(trace.dccBalance, review.report.sessions[0].dccVerification.balances.charge);
                 assert.equal(trace.dccBalancePointer, '/sessions/0/dccVerification/balances/charge');
                 assert.ok(trace.decisions.some(d => d.ruleId === 'Metrology.EnergyBalance'
@@ -265,7 +273,7 @@ if (process.argv[3]) {
     replay.onclick();
     for (let n = 0; replay.disabled && n < 100; n++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.match(actions.textContent, /Reproduced/);
-    console.log('Verified reports v1–v5 (v5 with PTB DCC), decision references, JSON/mCBOR and VEP replay');
+    console.log('Verified reports v1–v4 and v6 (v6 with PTB DCC), decision references, JSON/mCBOR and VEP replay');
 
     assert.equal(supportsLongTermReview(), true);
     const [producer, a, b] = [3, 4, 5].map(n => CoseKey.fromPrivateScalar(CoseCurves.P384,
