@@ -9,6 +9,87 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+
+## [0.9.0] - 2026-12-22
+
+### Changed
+
+- **BREAKING** — Require Node.js 24.11.0 or later, as ChargyCore 0.27.0 and
+  WWCP/POI 0.9.0 do. Both CI workflows now run on Node 24.11.0, 24 and 26.
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.27.0, `^0.27.0`,
+  re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
+  0.27.0 or later within 0.27.** ChargyCore 0.26.0 added PTB Digital Calibration
+  Certificate (DCC v3.4.0 / D-SI v2.3.0 / `mCBOR-DCC`) verification and
+  `VerificationReport` v5. ChargyCore 0.27.0 checks every declared certificate,
+  with or without a DCC trust policy (an absent policy counts as an empty one;
+  `dccTrust: null` switches the check off), and answers five questions per
+  certificate in separate fields (`binding`, `schema`, `signature` including
+  `notCheckable`, `signer`, `contentBasis`). It fills the descriptive fields of
+  every schema-valid certificate, lists declared certificates in
+  `declaredMeters` and through `collectSessionDeclaredDCCs`, and writes report
+  v6 and decision log v2 when a session declares certificates. Missing
+  laboratory keys (`DCC_NO_TRUST_ANCHORS`) are now informational with status
+  `not-evaluated`; an intact signature from an unknown signer is a warning; an
+  unprotected `x5chain` counts as invalid. Hand-written
+  `ISessionDCCVerificationResult`, `IDCCSessionDetailSummary` and
+  `IDCCVerificationResult` values need `declaredMeters` and the five fields.
+  The runtime tree uses `@vanaheimr/dcc` 0.5.0, `@vanaheimr/cose` 0.20.0,
+  `@vanaheimr/metrological-cbor` 0.15.0, `@noble/curves` 2.5.2 and
+  `@noble/post-quantum` 0.8.1: 33 installed packages and 56 edges on Windows
+  x64, 43 lockfile components excluding the GUI. Through Core 0.25.1+ the
+  runtime tree also uses `file-type` 22.4.0, `strtok3` 10.10.1, `token-types`
+  6.2.1 and `@tokenizer/token` 1.0.0. Core refuses an endorsement of the role
+  `service` with the statement `acknowledged`, refuses to build or open a
+  refusal without the signer's report, and decides through `chainExtends`
+  whether a service kept every entry it was sent, time rounds included. The GUI
+  no longer compares chains itself.
+- **BREAKING (via `@open-charging-cloud/wwcp-poi` 0.9.0, `^0.9.0`, re-exported
+  through [`src/wwcpPoi.ts`](src/wwcpPoi.ts)) — require WWCP/POI 0.9.0 or later
+  within 0.9.** It keeps laboratories apart from other identities
+  (`qiDigitalLaboratoryIds`); the GUI does not use these fields.
+- `@noble/hashes` ^2.5.1 (was ^2.5.0); `@noble/post-quantum` 0.8.1 now accepts
+  it. `@vanaheimr/cose` 0.20.0 for the tests that sign endorsements
+  (development only).
+- **BREAKING — `LongTermReviewOptions` and `LongTermAssessment` are unions of
+  v3 and v4**, so `reviewLongTermArchive` also assesses a package without a
+  manifest signature. A caller that reads `assessment.manifest` has to handle
+  `null`.
+- Build with TypeScript 7.1.2 and retain TypeScript 6.0.3 for typescript-eslint 8.77.0.
+  Update globals to 17.15.1, rimraf to 6.1.6 and transitive development dependencies.
+- Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1,
+  and lock Vitest's Vite at 8.4.5 (development only; Vite accepts `~1.5.0`, so
+  one Rolldown copy remains).
+- Enforce per-file branch-coverage gates for `dccVerificationView.ts` (90%),
+  `verificationService.ts` (90%), `verificationServiceView.ts` (75%),
+  `applicationCheckView.ts` (65%) and `verificationTexts.ts` (60%) in the Node
+  run, 33 gates in all; the combined run inherits them ([`vitest.config.ts`](vitest.config.ts)). New tests in
+  [`tests/verificationService.test.ts`](tests/verificationService.test.ts)
+  cover an answer that carries no `service` endorsement (never a pass), time
+  services that fail (the signature result stays, with the reason), and the
+  transport's own words with and without a reason, and a structurally broken
+  answer, which is reported as failed rather than thrown; branch coverage of
+  the service flow rises from 64% to 93%. The catch around `chainExtends` in
+  [`src/verificationService.ts`](src/verificationService.ts) is gone: `withChain`
+  reads the answer first with the same reader, so a broken archive never got
+  that far. The remaining branches are fallbacks no public call reaches.
+- [`tests/securityAudit.test.ts`](tests/securityAudit.test.ts) fails when any
+  `src/*.ts` or `dist/*.js` module other than the POI transport bridge
+  ([`src/poiTransport.ts`](src/poiTransport.ts)) calls `fetch`, `XMLHttpRequest`,
+  `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`,
+  `importScripts` or a dynamic `import()`. POI and LiveLink requests go through
+  that bridge, the verification service through the host's `ServiceTransport`;
+  a direct call elsewhere would bypass the transport policy. Development only.
+- Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
+  [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 59 `src/*.ts`
+  modules assigned to a layer (including `dccVerificationView.ts` and the
+  long-term, report and service modules), Core `^0.27.0` and POI `^0.9.0`,
+  19 suites / 188 Node (199 combined) tests, 33 gates, 247 packed files, 33
+  installed runtime packages (56 edges), report v5 and v6 compatibility, the
+  five DCC answers, the service flow's data path and the checks added with Core
+  0.25–0.27. The evidence section names Core `87fa74f6` (`v0.27.0`) and POI
+  `31138a4c` (`v0.9.0`), whose npm releases clean builds of the tags reproduce
+  byte for byte (SHA-1 `a4f212a8…` and `ec9df9f6…`).
+
 ### Added
 
 - The isolated tarball check now produces CycloneDX and SPDX inventories of
@@ -199,84 +280,6 @@ versions and are always listed first below.
   [`tests/fixtureProvenance.test.ts`](tests/fixtureProvenance.test.ts) fails
   when the installed Core is not the build that generated them, even under the
   same version number.
-
-### Changed
-
-- **BREAKING** — Require Node.js 24.11.0 or later, as ChargyCore 0.27.0 and
-  WWCP/POI 0.9.0 do. Both CI workflows now run on Node 24.11.0, 24 and 26.
-- **BREAKING (via `@open-charging-cloud/chargy-core` 0.27.0, `^0.27.0`,
-  re-exported through [`src/index.ts`](src/index.ts)) — require ChargyCore
-  0.27.0 or later within 0.27.** ChargyCore 0.26.0 added PTB Digital Calibration
-  Certificate (DCC v3.4.0 / D-SI v2.3.0 / `mCBOR-DCC`) verification and
-  `VerificationReport` v5. ChargyCore 0.27.0 checks every declared certificate,
-  with or without a DCC trust policy (an absent policy counts as an empty one;
-  `dccTrust: null` switches the check off), and answers five questions per
-  certificate in separate fields (`binding`, `schema`, `signature` including
-  `notCheckable`, `signer`, `contentBasis`). It fills the descriptive fields of
-  every schema-valid certificate, lists declared certificates in
-  `declaredMeters` and through `collectSessionDeclaredDCCs`, and writes report
-  v6 and decision log v2 when a session declares certificates. Missing
-  laboratory keys (`DCC_NO_TRUST_ANCHORS`) are now informational with status
-  `not-evaluated`; an intact signature from an unknown signer is a warning; an
-  unprotected `x5chain` counts as invalid. Hand-written
-  `ISessionDCCVerificationResult`, `IDCCSessionDetailSummary` and
-  `IDCCVerificationResult` values need `declaredMeters` and the five fields.
-  The runtime tree uses `@vanaheimr/dcc` 0.5.0, `@vanaheimr/cose` 0.20.0,
-  `@vanaheimr/metrological-cbor` 0.15.0, `@noble/curves` 2.5.2 and
-  `@noble/post-quantum` 0.8.1: 33 installed packages and 56 edges on Windows
-  x64, 43 lockfile components excluding the GUI. Through Core 0.25.1+ the
-  runtime tree also uses `file-type` 22.4.0, `strtok3` 10.10.1, `token-types`
-  6.2.1 and `@tokenizer/token` 1.0.0. Core refuses an endorsement of the role
-  `service` with the statement `acknowledged`, refuses to build or open a
-  refusal without the signer's report, and decides through `chainExtends`
-  whether a service kept every entry it was sent, time rounds included. The GUI
-  no longer compares chains itself.
-- **BREAKING (via `@open-charging-cloud/wwcp-poi` 0.9.0, `^0.9.0`, re-exported
-  through [`src/wwcpPoi.ts`](src/wwcpPoi.ts)) — require WWCP/POI 0.9.0 or later
-  within 0.9.** It keeps laboratories apart from other identities
-  (`qiDigitalLaboratoryIds`); the GUI does not use these fields.
-- `@noble/hashes` ^2.5.1 (was ^2.5.0); `@noble/post-quantum` 0.8.1 now accepts
-  it. `@vanaheimr/cose` 0.20.0 for the tests that sign endorsements
-  (development only).
-- **BREAKING — `LongTermReviewOptions` and `LongTermAssessment` are unions of
-  v3 and v4**, so `reviewLongTermArchive` also assesses a package without a
-  manifest signature. A caller that reads `assessment.manifest` has to handle
-  `null`.
-- Build with TypeScript 7.1.2 and retain TypeScript 6.0.3 for typescript-eslint 8.77.0.
-  Update globals to 17.15.1, rimraf to 6.1.6 and transitive development dependencies.
-- Update Playwright to 1.66.1 (Chromium 161.0.8219.4) and Rolldown to 1.5.1,
-  and lock Vitest's Vite at 8.4.5 (development only; Vite accepts `~1.5.0`, so
-  one Rolldown copy remains).
-- Enforce per-file branch-coverage gates for `dccVerificationView.ts` (90%),
-  `verificationService.ts` (90%), `verificationServiceView.ts` (75%),
-  `applicationCheckView.ts` (65%) and `verificationTexts.ts` (60%) in the Node
-  run, 33 gates in all; the combined run inherits them ([`vitest.config.ts`](vitest.config.ts)). New tests in
-  [`tests/verificationService.test.ts`](tests/verificationService.test.ts)
-  cover an answer that carries no `service` endorsement (never a pass), time
-  services that fail (the signature result stays, with the reason), and the
-  transport's own words with and without a reason, and a structurally broken
-  answer, which is reported as failed rather than thrown; branch coverage of
-  the service flow rises from 64% to 93%. The catch around `chainExtends` in
-  [`src/verificationService.ts`](src/verificationService.ts) is gone: `withChain`
-  reads the answer first with the same reader, so a broken archive never got
-  that far. The remaining branches are fallbacks no public call reaches.
-- [`tests/securityAudit.test.ts`](tests/securityAudit.test.ts) fails when any
-  `src/*.ts` or `dist/*.js` module other than the POI transport bridge
-  ([`src/poiTransport.ts`](src/poiTransport.ts)) calls `fetch`, `XMLHttpRequest`,
-  `WebSocket`, `EventSource`, `sendBeacon`, `RTCPeerConnection`,
-  `importScripts` or a dynamic `import()`. POI and LiveLink requests go through
-  that bridge, the verification service through the host's `ServiceTransport`;
-  a direct call elsewhere would bypass the transport policy. Development only.
-- Synchronize [`documentation/AUDIT.md`](documentation/AUDIT.md) and
-  [`documentation/AUDIT.de.md`](documentation/AUDIT.de.md): all 59 `src/*.ts`
-  modules assigned to a layer (including `dccVerificationView.ts` and the
-  long-term, report and service modules), Core `^0.27.0` and POI `^0.9.0`,
-  19 suites / 188 Node (199 combined) tests, 33 gates, 247 packed files, 33
-  installed runtime packages (56 edges), report v5 and v6 compatibility, the
-  five DCC answers, the service flow's data path and the checks added with Core
-  0.25–0.27. The evidence section names Core `87fa74f6` (`v0.27.0`) and POI
-  `31138a4c` (`v0.9.0`), whose npm releases clean builds of the tags reproduce
-  byte for byte (SHA-1 `a4f212a8…` and `ec9df9f6…`).
 
 ### Fixed
 
@@ -964,7 +967,8 @@ under **WELMEC 7.2 / PTB-A 50.7**.
     (`.github/workflows/ci.yml`, `.github/workflows/nightly.yml`).
 
 
-[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/OpenChargingCloud/ChargyGUI.TS/compare/v0.7.1...v0.7.2
