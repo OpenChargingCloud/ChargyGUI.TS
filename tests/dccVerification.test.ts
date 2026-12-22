@@ -398,6 +398,41 @@ describe('PTB Digital Calibration Certificates (DCC v3.4.0) and VerificationRepo
         expect(declared?.textContent).toContain('Fahrzeugzähler · EV-01 · Kalibrierschein im Datensatz eingebettet');
     });
 
+    test.each(['en', 'de'] as const)('claims nothing about a declared certificate that was not supplied (%s)', async language => {
+        const de = language === 'de';
+        // Core's own report over the record alone, without the two certificates it declares.
+        const report = await createVerificationReport([{ name: 'session.json', type: 'application/json',
+            data: Uint8Array.from(readFileSync('tests/fixtures/DCC/dc-overbilling-60kwh/session.json')) }]);
+        const current = report.sessions[0]?.dccVerification;
+        if (!current) throw new Error('Missing DCC block');
+        // Reports up to v5 carry no separate answers, but the same placeholders for the rest.
+        const older = { ...current, meters: current.meters.map(({ binding, schema, signature, signer, contentBasis, ...rest }) => {
+            expect([binding, schema, signature, signer, contentBasis])
+                .toEqual(['undeclared', 'invalid', 'notCheckable', 'noTrustAnchors', 'unauthenticated']);
+            return rest;
+        }) };
+        for (const input of [current, older]) {
+            const view = renderDCCVerificationView(input, doc, { language });
+            const cards = byClass(view, 'dccMeterCard');
+            expect(cards).toHaveLength(2);
+            for (const card of cards) {
+                expect(card.getAttribute('data-status')).toBe('missing-certificate');
+                expect(fields(card)).toEqual({
+                    status: de ? 'Zertifikat fehlt' : 'Certificate missing',
+                    trusted: de ? 'Nein' : 'No'
+                });
+                expect(byClass(card, 'dccMissingNotice').map(note => note.textContent)).toEqual([de
+                    ? 'Der Kalibrierschein selbst liegt nicht vor. Digest, Schema, Signatur und Inhalt konnten deshalb nicht geprüft werden.'
+                    : 'The certificate itself was not supplied. Its digest, schema, signature and contents could therefore not be checked.']);
+                expect(byClass(card, 'dccUnauthenticatedNotice')).toHaveLength(0);
+                expect(card.textContent).toContain('DCC_CERTIFICATE_MISSING');
+            }
+            // The digest the record declares stays visible, where it is a claim of the record.
+            expect(byClass(view, 'dccDeclaredMeters')[0]?.textContent)
+                .toContain('SHA-256:7d562116c64db2821aba03ad2e38dcd8ef889fa1a573ca524457ec46d09d3dbb');
+        }
+    });
+
     test.each(['en', 'de'] as const)('shows a signature that could not be checked, with the finding that says why (%s)', language => {
         const de = language === 'de';
         const summary: IDCCSessionDetailSummary = {

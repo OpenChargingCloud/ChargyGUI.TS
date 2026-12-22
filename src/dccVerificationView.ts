@@ -583,9 +583,21 @@ export function renderDCCVerificationView(
         field('trusted', t('trusted', 'Calibration trusted locally', 'Kalibrierung lokal vertrauenswürdig'),
             yesNo(meter.trusted));
 
+        // Without a document there was nothing to check. Core then fills the other fields with fixed
+        // placeholders ("undeclared", "invalid", consistent), which read as findings about a certificate
+        // nobody has seen, so only the outcome is shown. Archived reports carry the same placeholders.
+        const missing = meter.status === 'missing-certificate';
+        if (missing) {
+            const note = card.insertBefore(doc.createElement('p'), list);
+            note.className = 'dccMissingNotice';
+            note.textContent = t('missingNotice',
+                'The certificate itself was not supplied. Its digest, schema, signature and contents could therefore not be checked.',
+                'Der Kalibrierschein selbst liegt nicht vor. Digest, Schema, Signatur und Inhalt konnten deshalb nicht geprüft werden.');
+        }
+
         const dims = meter.dimensions;
-        if (dims) {
-            card.setAttribute('data-content-basis', dims.contentBasis);
+        if (dims) card.setAttribute('data-content-basis', dims.contentBasis);
+        if (dims && !missing) {
             const answer = (key: string, label: [string, string, string],
                             table: Readonly<Record<string, readonly [string, string]>>, value: string): void => {
                 const [en, de] = table[value] ?? [value, value];
@@ -625,7 +637,7 @@ export function renderDCCVerificationView(
         if (meter.validUntilDate)
             field('validUntil', t('validUntil', 'Valid until', 'Gültig bis'), meter.validUntilDate);
 
-        field('signatures', t('signatures', 'Signature algorithms', 'Signaturalgorithmen'),
+        if (!missing) field('signatures', t('signatures', 'Signature algorithms', 'Signaturalgorithmen'),
             meter.signatureAlgorithms.length
                 ? meter.signatureAlgorithms.join(', ')
                 : t('outcome.unsigned', 'Unsigned', 'Unsigniert'));
@@ -648,7 +660,7 @@ export function renderDCCVerificationView(
             field('matchedFirmware', t('matchedFirmware', 'Matched firmware', 'Zugeordnete Firmware'),
                 meter.matchedFirmwareVersions.join(', '));
 
-        field('uncertaintyConsistent', t('uncertaintyConsistent', 'Declared uncertainty vs. DCC', 'Deklarierte Unsicherheit ggü. DCC'),
+        if (!missing) field('uncertaintyConsistent', t('uncertaintyConsistent', 'Declared uncertainty vs. DCC', 'Deklarierte Unsicherheit ggü. DCC'),
             meter.uncertaintyConsistent
                 ? t('consistent', 'Consistent', 'Konsistent')
                 : t('understated', 'Understated', 'Unterschätzt'));

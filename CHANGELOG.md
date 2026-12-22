@@ -9,6 +9,16 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+### Fixed
+
+- A calibration certificate the record declares but nobody supplied
+  (`missing-certificate`) no longer reads "No digest declared", "DCC schema:
+  Invalid", "Unsigned" and "Consistent". Core fills these fields with
+  placeholders when there is no document to check, so the card
+  ([`src/dccVerificationView.ts`](src/dccVerificationView.ts)) now shows only
+  the outcome and says that nothing could be checked. The declared digest stays
+  in the list of declared certificates. This also applies to archived reports.
+
 
 ## [0.9.0] - 2026-12-22
 
