@@ -167,6 +167,9 @@ export function renderLongTermReview(report: LongTermAssessment, doc: Document, 
     const yesNo = (value: boolean): string => value ? text('yes', 'Yes', 'Ja') : text('no', 'No', 'Nein');
     row('replay', 'Replay reproduced', 'Replay reproduziert', yesNo(report.reproduced));
     row('report', 'Report matches', 'Bericht identisch', yesNo(report.reportMatches));
+    if (!report.reportMatches) row('reportNote', 'Different report', 'Abweichender Bericht', text('reportNoteText',
+        'Another software version than the one that made the report can cause this. The difference alone does not show a forgery. Replay the package in the report view to see where it differs.',
+        'Ursache kann eine andere Softwareversion sein als die, mit der der Bericht erstellt wurde. Die Abweichung allein belegt keine Fälschung. Die Nachrechnung in der Berichtsansicht zeigt, worin er abweicht.'));
     row('policy', 'Replay policy matches', 'Replay-Richtlinie identisch', yesNo(report.policyMatches));
     row('scope', 'Replay scope', 'Aussage des Replays', text('scopeNote',
         'Matching results alone do not prove historical authorization or continuous protection.',

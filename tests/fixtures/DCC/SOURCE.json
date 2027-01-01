@@ -8,8 +8,8 @@
         "rebuilds them, so they are pinned by digest here and by report digest in reportCompatibility.",
         "After copying new inputs, regenerate this file instead of editing it."
     ],
-    "sourceRepository": "ChargyCore.TS v0.27.0",
-    "sourceCommit": "87fa74f",
+    "sourceRepository": "ChargyCore.TS v0.28.0",
+    "sourceCommit": "dc8c3e3",
     "sourcePath": "tests/fixtures/DCC/dc-overbilling-60kwh",
     "files": {
         "dc-overbilling-60kwh/session.json": "e8e389fa024feeccf1ef44e335a5a1e4bb4a112825b1eca327f41676fe6fb947",

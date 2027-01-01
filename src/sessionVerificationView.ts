@@ -1,5 +1,6 @@
 import type { IChargingSession, ISessionVerificationDimensions, IVerificationReportSession } from '@open-charging-cloud/chargy-core';
 import type { IEVRenderOptions } from './evLocalization.js';
+import { renderSessionNotices } from './sessionNotices.js';
 
 export type SessionDimensions = ISessionVerificationDimensions;
 export type SessionVerificationInput = IChargingSession | IVerificationReportSession;
@@ -54,7 +55,10 @@ function documentCount(input: SessionVerificationInput, dimensions: SessionDimen
     return evidence ? new Set(evidence.map(item => item.documentSha256)).size : undefined;
 }
 
-/** Present the verifier's independent findings without deriving an overall verdict. */
+/**
+ * Present the verifier's independent findings without deriving an overall verdict. Errors and
+ * warnings of a verified session follow as notices; a report carries only their number.
+ */
 export function renderSessionVerificationView(input: SessionVerificationInput, doc: Document,
                                               options: IEVRenderOptions = {}): HTMLElement {
     const root = doc.createElement('section');
@@ -67,8 +71,10 @@ export function renderSessionVerificationView(input: SessionVerificationInput, d
     };
     root.appendChild(doc.createElement('h4')).textContent = label('heading');
     const d = 'dimensions' in input ? input.dimensions : sessionDimensions(input);
+    const notices = 'dimensions' in input ? undefined : renderSessionNotices(input, doc, options);
     if (!d) {
         root.appendChild(doc.createElement('p')).textContent = label('unavailable');
+        if (notices) root.appendChild(notices);
         return root;
     }
     const list = root.appendChild(doc.createElement('dl'));
@@ -95,5 +101,6 @@ export function renderSessionVerificationView(input: SessionVerificationInput, d
     row('ev', d.ev);
     row('charge', d.evReconciliation.charge);
     row('discharge', d.evReconciliation.discharge);
+    if (notices) root.appendChild(notices);
     return root;
 }

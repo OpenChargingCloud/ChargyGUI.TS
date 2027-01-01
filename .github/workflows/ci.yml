@@ -169,13 +169,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: OpenChargingCloud/ChargyCore.TS
-          ref: 87fa74f66900d62f357defebf7f3bfe6efe17fec
+          ref: dc8c3e35b36c7d5b8c2dbaef8a5ae1094ede1300
           path: ChargyCore.TS
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: OpenChargingCloud/WWCP_POI.TS
-          ref: 31138a4c6bc50989875c0b4241cd8786f60af8aa
+          ref: b0bfe250067e4296357b6f95c11db54f6e215929
           path: WWCP_POI.TS
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7

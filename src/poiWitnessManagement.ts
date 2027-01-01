@@ -1,11 +1,22 @@
 import {prettyJSON} from '@open-charging-cloud/wwcp-poi';
 import type {PublicationWitness} from '@open-charging-cloud/wwcp-poi';
 import {POIWitnessTrustStore,witnessPolicySnapshot} from './poiWitnessTrust.js';
+import type {WitnessPolicySnapshot} from './poiWitnessTrust.js';
+import {renderRejectedEntry} from './rejectedEntryView.js';
 import {renderSecurityFingerprint} from './securityFingerprintView.js';
 
 /** Recommendations grant no authority. Only the explicit acceptance button changes local trust. */
-export async function renderPOIWitnessManagement(root:HTMLElement,localize:(key:string)=>string,isCurrent:()=>boolean,refresh:()=>void):Promise<void> {
-    const store=new POIWitnessTrustStore(),snapshot=await store.snapshot();if(!isCurrent())return;
+export async function renderPOIWitnessManagement(root:HTMLElement,localize:(key:string)=>string,isCurrent:()=>boolean,refresh:()=>void,language?:string):Promise<void> {
+    const store=new POIWitnessTrustStore();let snapshot:WitnessPolicySnapshot;
+    try{snapshot=await store.snapshot();}
+    catch(error){
+        // A saved policy this version refuses: show why and let the user delete it. A failing storage throws here again.
+        const original=await store.storedText();if(original===undefined)throw error;if(!isCurrent())return;
+        root.appendChild(renderRejectedEntry({id:'current',original,reason:error instanceof Error?error.message:String(error)},root.ownerDocument,
+            {kind:'witnessPolicy',localize,...(language===undefined?{}:{language}),onDelete:async()=>{await store.discard();if(isCurrent())refresh();}}));
+        return;
+    }
+    if(!isCurrent())return;
     root.classList.add('poiWitnessManagement');
     const text=(parent:HTMLElement,value:string):HTMLElement=>{const p=parent.appendChild(document.createElement('p'));p.textContent=value;return p;};
     const witnessCard=(parent:HTMLElement,witness:PublicationWitness,expanded:boolean):HTMLElement=>{

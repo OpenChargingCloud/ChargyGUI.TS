@@ -24,6 +24,27 @@ export function verificationTexts(namespace: string, options: VerificationTextOp
     };
 }
 
+interface Software { readonly name: string; readonly version: string; }
+
+/**
+ * Says what another implementation or version means for a replay, or `undefined` if both are the
+ * same. Another version may reach other findings from the same bytes, so a difference is no evidence
+ * of forgery on its own. It is not explained away either: only the version that made the report can
+ * settle it.
+ */
+export function softwareDifference(made: Software, checked: Software, findingsMatch: boolean,
+                                   options: VerificationTextOptions): string | undefined {
+    if (made.name === checked.name && made.version === checked.version) return undefined;
+    const { t } = verificationTexts('softwareDifference', options);
+    const versions = t('made', 'The report was made with', 'Der Bericht wurde erstellt mit') + ' ' + made.name + ' ' + made.version + ', ' +
+        t('checked', 'the replay ran with', 'nachgerechnet wurde mit') + ' ' + checked.name + ' ' + checked.version + '. ';
+    return versions + (findingsMatch
+        ? t('sameFindings', 'Both reached the same findings. Only the named software differs.',
+            'Beide kommen zu denselben Befunden. Nur die genannte Software unterscheidet sich.')
+        : t('otherFindings', 'Another version can reach other findings from the same data, so the difference alone does not show a forgery. Replay the package with the version that made the report to settle it.',
+            'Eine andere Version kann aus denselben Daten andere Befunde ableiten. Die Abweichung allein belegt daher keine Fälschung. Klarheit bringt eine Nachrechnung mit der Version, die den Bericht erstellt hat.'));
+}
+
 /**
  * Writes a digest the way an endorsement does: the algorithm belongs to the value, not to the
  * label, so a reader never has to find out elsewhere what was hashed with what, and a new

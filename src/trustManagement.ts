@@ -3,7 +3,8 @@ import type {StoredObservedHistory} from './poiObservedHistory.js';
 import { TrustAnchor, toBase64 } from '@open-charging-cloud/wwcp-poi';
 import type { POIPublicKey } from '@open-charging-cloud/wwcp-poi';
 import type { TrustStore } from './trustStore.js';
-import type { StoredTrustAnchor } from './trustStore.js';
+import type { RejectedStoredEntry, StoredTrustAnchor } from './trustStore.js';
+import { renderRejectedEntry } from './rejectedEntryView.js';
 import { activeBundledPublicKeys } from './trustStore.js';
 import { groupRoamingNetworks, roamingNetworkDisplayName } from './roamingNetworks.js';
 import type { StoredRoamingNetwork } from './roamingNetworks.js';
@@ -158,6 +159,19 @@ export class TrustManagement {
         const button = this.button(card, "trustAnchorDeleteLabel", () => {
             void this.mutate(button, async () => this.store.deleteAnchor(record.id), generation);
         }, "trustManagementDelete");
+    }
+
+    /** Saved anchors this version refuses stay visible on every page that lists anchors or their networks. */
+    private renderRejectedAnchors(parent: HTMLElement, rejected: readonly RejectedStoredEntry[], generation: number): void {
+        for (const entry of rejected)
+            parent.appendChild(renderRejectedEntry(entry, this.root.ownerDocument, {
+                kind: 'trustAnchor', localize: this.localize, language: this.language(),
+                onDelete: async () => {
+                    await this.store.deleteAnchor(entry.id);
+                    if (this.generation === generation)
+                        await this.render();
+                }
+            }));
     }
 
     private renderNetworkDetails(parent: HTMLElement, network: StoredRoamingNetwork,
@@ -334,7 +348,7 @@ export class TrustManagement {
         list.setAttribute("aria-busy", "true");
         try {
             if(this.page==='witnesses'){
-                await renderPOIWitnessManagement(list,this.localize,()=>this.generation===generation,()=>{void this.render();});
+                await renderPOIWitnessManagement(list,this.localize,()=>this.generation===generation,()=>{void this.render();},this.language());
             }
             else if(this.page==='observations'){
                 const store=new POIObservedHistoryStore(),records=(await store.list()).filter(record=>record.state.points.length>0||record.state.conflicts.length>0);
@@ -370,7 +384,7 @@ export class TrustManagement {
                 await panel.mount();
             }
             else if (this.page === "networks" || this.page === "networkDetails") {
-                const { records: anchors, deleted: deletedKeys } = await this.store.listTrustSnapshot();
+                const { records: anchors, rejected, deleted: deletedKeys } = await this.store.listTrustSnapshot();
                 if (this.generation !== generation)
                     return;
                 const networks = groupRoamingNetworks(anchors, this.bundledKeys, deletedKeys);
@@ -385,7 +399,7 @@ export class TrustManagement {
                     this.renderNetworkDetails(list, network, deletedKeys, generation);
                 }
                 else {
-                    if (networks.length === 0)
+                    if (networks.length === 0 && rejected.length === 0)
                         this.text(list, this.localize("trustRoamingNetworksEmpty"));
                     for (const network of networks) {
                         const button = this.button(list, "trustNetworkOpenLabel", () => {
@@ -405,16 +419,18 @@ export class TrustManagement {
                             this.text(text, `${this.localize("trustDataOperatorLabel")}: ${network.context.roamingNetworkOperatorId}`);
                         this.text(text, this.localize("trustNetworkOpenLabel"));
                     }
+                    this.renderRejectedAnchors(list, rejected, generation);
                 }
             }
             else if (this.page === "anchors") {
-                const { records: anchors, deleted: deletedKeys } = await this.store.listTrustSnapshot();
+                const { records: anchors, rejected, deleted: deletedKeys } = await this.store.listTrustSnapshot();
                 if (this.generation !== generation)
                     return;
-                if (anchors.length === 0)
+                if (anchors.length === 0 && rejected.length === 0)
                     this.text(list, this.localize("trustAnchorsEmpty"));
                 for (const record of anchors)
                     this.renderAnchor(list, record, generation, deletedKeys);
+                this.renderRejectedAnchors(list, rejected, generation);
             }
             else {
                 const deleted = await this.store.deletedBundledKeyIds();

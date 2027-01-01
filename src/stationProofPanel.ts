@@ -5,6 +5,7 @@ import { loadStationProof, StationProofLoadError } from './stationProofData.js';
 import type { LoadedStationProof, StationProofDocument } from './stationProofData.js';
 import type { ITransportAllowances } from './liveLinkTrust.js';
 import { stationEVSEId } from './poiURLs.js';
+import { renderRejectedEntry } from './rejectedEntryView.js';
 import { renderStationProof } from './stationProofView.js';
 import {POIHistoryError} from './poiTrustContext.js';
 import {renderPOIConsistency} from './poiConsistencyView.js';
@@ -243,7 +244,7 @@ export class StationProofPanel {
     private async refreshHistory(): Promise<void> {
         const generation = ++this.historyGeneration;
         try {
-            const all = await this.store.listStationProofs(this.policyId);
+            const { records: all, rejected } = await this.store.stationProofSnapshot(this.policyId);
             const records = this.subject === undefined ? all : all.filter(record => record.evseId === this.subject?.evseId).slice(0, 10);
             if (this.disposed || generation !== this.historyGeneration)
                 return;
@@ -254,6 +255,15 @@ export class StationProofPanel {
             note.textContent = this.localize(records.length === 0 ? 'poiNoSavedProofs' : 'poiSavedProofsNotice');
             for (const record of records)
                 this.renderSaved(record);
+            // Within a session only its own station is listed; `original` is the EVSE identifier as saved.
+            for (const entry of rejected.filter(item => this.subject === undefined || item.original === this.subject.evseId))
+                this.history.appendChild(renderRejectedEntry(entry, this.history.ownerDocument, {
+                    kind: 'stationProof', localize: this.localize, language: this.language,
+                    onDelete: async () => {
+                        await this.store.deleteStationProof(entry.id);
+                        if (!this.disposed) await this.refreshHistory();
+                    }
+                }));
         }
         catch {
             if (!this.disposed && generation === this.historyGeneration) {

@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DOMImplementation } from '@oozcitak/dom';
 import { describe, expect, test } from 'vitest';
 import { CoseKey } from '@vanaheimr/cose';
 import * as core from '@open-charging-cloud/chargy-core';
+import { canonicalJSONBytes, type JSONObject } from '@open-charging-cloud/wwcp-poi';
 import { reviewLongTermArchive } from '../src/longTermReview.js';
 import { VerificationReview, type ReviewEndorsementTrust } from '../src/verificationEvidence.js';
 import { renderVerificationReview } from '../src/verificationReviewView.js';
@@ -86,6 +88,72 @@ describe('Verification report flow, step 1: export and reload', () => {
         const want = expectationFor('step1-tampered.vep');
         expect(want.opens).toBe(false);
         expect(() => VerificationReview.openPackage(bytesOf('step1-tampered.vep'), unsigned)).toThrow(want.error);
+    });
+});
+
+/** An export made with Core 0.27.0, kept unchanged. Its software version is all that differs today. */
+const archived = Uint8Array.from(readFileSync(new URL('./fixtures/core-0.27.0-export.vep', import.meta.url)));
+const settled = async (root: HTMLElement): Promise<string> => {
+    const button = Array.from(root.getElementsByTagName('button')).find(item => item.getAttribute('data-action') === 'replay');
+    button?.onclick?.({} as PointerEvent);
+    for (let i = 0; i < 200 && button?.disabled !== false; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    return root.textContent;
+};
+
+describe.each(['de-DE', 'en'])('A report of another software version (%s)', language => {
+    const de = language === 'de-DE';
+
+    test('is explained as a version difference when the findings are the same', async () => {
+        const review = VerificationReview.openPackage(archived, unsigned);
+        const replay = await review.replay({ trust: unsigned, verification });
+        expect(replay).toMatchObject({ reproduced: false, findingsMatch: true, policyMatches: true, differences: ['/software/version'] });
+        const text = await settled(renderVerificationReview(review, doc,
+            { language, replayOptions: () => Promise.resolve({ trust: unsigned, verification }) }));
+        expect(text).toContain('@open-charging-cloud/chargy-core 0.27.0');
+        expect(text).toContain(de ? 'Beide kommen zu denselben Befunden' : 'Both reached the same findings');
+        expect(text).toContain(de ? 'Gleiche Befunde mit anderer Softwareversion' : 'Same findings with another software version');
+        expect(text).not.toContain(de ? 'Abweichung bei erneuter Prüfung' : 'Replay differs');
+    });
+
+    test('leaves other findings open instead of calling them a forgery or explaining them away', async () => {
+        const review = VerificationReview.openPackage(archived, unsigned);
+        // Without the meter key trust the findings differ as well.
+        const text = await settled(renderVerificationReview(review, doc,
+            { language, replayOptions: () => Promise.resolve({ trust: unsigned, verification: {} }) }));
+        expect(text).toContain(de ? 'belegt daher keine Fälschung' : 'does not show a forgery');
+        expect(text).toContain(de ? 'mit der Version, die den Bericht erstellt hat' : 'with the version that made the report');
+        expect(text).toContain(de ? 'Abweichung bei erneuter Prüfung' : 'Replay differs');
+    });
+
+    test('says nothing about versions when they are the same', async () => {
+        const review = VerificationReview.openPackage(bytesOf('step1-export.vep'), unsigned);
+        const text = await settled(renderVerificationReview(review, doc,
+            { language, replayOptions: () => Promise.resolve({ trust: unsigned, verification }) }));
+        expect(text).toContain(de ? 'Reproduziert' : 'Reproduced');
+        expect(text).not.toContain(de ? 'Der Bericht wurde erstellt mit' : 'The report was made with');
+    });
+
+    test('names the implementation that made it', () => {
+        const rust = readFileSync(new URL('./fixtures/chargycore-rs-v7.json', import.meta.url), 'utf8');
+        const shown = (json: string): string => renderVerificationReview(VerificationReview.openReport(json), doc, { language }).textContent;
+        expect(shown(rust)).toContain('v7');
+        expect(shown(rust)).toContain('ChargyCore.RS 0.1.0');
+        // No published v7 report of ChargyCore.NET exists as a fixture: this one states C# sources and NuGet packages.
+        const own = JSON.parse(rust) as { software: { name: string; components: Record<string, unknown> } };
+        const module = { path: 'ChargyCore.NET/ChargyCore/Audit/VerificationReport.cs', sha256: 'b'.repeat(64) };
+        const { sha256: _digest, ...inventory } = own.software.components;
+        Object.assign(inventory, { modules: [module], bySession: [[module.path]],
+            dependencies: [{ purl: 'pkg:nuget/Newtonsoft.Json@13.0.4', integrity: 'sha512-' + 'B'.repeat(86) + '==' }] });
+        own.software = { ...own.software, name: 'ChargyCore.NET',
+            components: { ...inventory, sha256: createHash('sha256').update(canonicalJSONBytes(inventory as JSONObject)).digest('hex') } };
+        expect(shown(JSON.stringify(own))).toContain('ChargyCore.NET 0.1.0');
+        // v6 carries no inventory of its implementation, so renaming it makes a valid ChargyCore.NET report.
+        const net = JSON.parse(readFileSync(new URL('./fixtures/DCC/dc-overbilling-60kwh.report.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+        net['software'] = { name: 'ChargyCore.NET', version: '1.0.0' };
+        net['recordErrorCount'] = 1;
+        expect(shown(JSON.stringify(net))).toContain('ChargyCore.NET 1.0.0');
+        expect(shown(JSON.stringify(net))).toContain(de ? 'Fehler des Datensatzes' : 'Errors of the record');
+        expect(shown(rust)).not.toContain(de ? 'Fehler des Datensatzes' : 'Errors of the record');
     });
 });
 

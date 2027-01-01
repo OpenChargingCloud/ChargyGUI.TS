@@ -22,14 +22,27 @@ Shared HTML/DOM presentation, WWCP-POI trust & verification UI components for th
 3. **Platform Shells (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`)** – Thin platform adapters for Browser, Electron (injecting `setDefaultPOIFetch(poiFetch)`), and Cordova.
 
 
-## Migrating from 0.8.x
+## Migrating from 0.9.x
 
-Use ChargyCore 0.27.x and WWCP/POI 0.9.x together, on Node.js 24.11.0 or
+Use ChargyCore 0.28.x and WWCP/POI 0.10.x together, on Node.js 24.11.0 or
 later. Applications that import
 either dependency directly should update their own ranges and lockfile too.
 Run `npm ls @open-charging-cloud/wwcp-poi` to check that the GUI and Core
 resolve one provider. The GUI re-exports Core at the package root and POI
 at `@open-charging-cloud/chargy-gui/wwcp-poi`.
+
+An OCMF file with several transactions is now several charging sessions, so
+show every entry of `chargingSessions`. Errors of a whole file, such as
+`OCMF_RECORDS_UNREADABLE`, are in the record's `errors`, and warnings that do not
+change a result are in `verificationResult.warnings`.
+`renderSessionVerificationView` shows both for a live session. Use
+`renderSessionNotices(session, document, options)` elsewhere.
+
+WWCP/POI 0.10 refuses trust anchors whose URL names user information, an invalid
+host or port, or a host that is not ASCII. Check the anchors your application
+ships. Stored ones stay in the database, grant no trust, and appear in
+`TrustManagement` with the reason and a button to delete them.
+`TrustStore.listTrustSnapshot()` returns them as `rejected`.
 
 The existing GUI type names now refer to the full upstream results.
 For example, `ReviewReport` is Core's `IVerificationReport` and
@@ -87,7 +100,7 @@ for each direction to see why a residual or verdict could not be established.
 
 ## Verification reports and evidence
 
-The locked ChargyCore 0.27.0 and WWCP/POI 0.9.0 provide report, replay and
+The locked ChargyCore 0.28.0 and WWCP/POI 0.10.0 provide report, replay and
 long-term verification APIs. Use `supportsVerificationEvidence()` to check
 the runtime. Pass original files to `VerificationReview.create`
 before parsing or expanding them. It snapshots byte ranges, order, media
@@ -307,7 +320,7 @@ existing Chrome or Chromium executable.
 - `npm run typecheck` – strict TypeScript check (`exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`)
 - `npm run lint` – strict type-checked ESLint (`--max-warnings=0`)
 - `npm test` – Vitest suite including XSS, SSRF, CTR-EV, evidence and integrity audit checks
-- `npm run test:coverage` – enforce 33 per-file branch-coverage gates across layers A, B and C
+- `npm run test:coverage` – enforce 34 per-file branch-coverage gates across layers A, B and C
 - `npm run test:coverage:combined` – run Node and headless Chromium together with 38 gates. Install the browser via `npx playwright-core install chromium --only-shell` or set `CHARGY_CHROMIUM_PATH`.
 - `npm run test:installed` – after `npm run verify:reproducible`, install the checked tarball in a temporary project and verify ESM and TypeScript 6/7 without the repository dependency tree.
   See `artifacts/consumer/` for the installed CycloneDX and SPDX inventories,

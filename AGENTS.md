@@ -58,7 +58,7 @@ The Chargy stack is split into three distinct architectural layers:
 
 ## 3. TypeScript, ESLint & Packaging Rules
 
-- Use Node.js 24.11.0 or later (ChargyCore 0.27 and WWCP/POI 0.9 require it). CI covers Node 24.11.0, 24 and 26.
+- Use Node.js 24.11.0 or later (ChargyCore 0.28 and WWCP/POI 0.10 require it). CI covers Node 24.11.0, 24 and 26.
 - **Dual-Compiler Setup (`scripts/tsc.mjs`):**
   - `npm run typecheck` and `npm run build` invoke native TypeScript 7 (`typescript7`, `npm:typescript@7.1.2`) via `scripts/tsc.mjs`, while `typescript@6.0.3` remains installed for `typescript-eslint`. Do not remove either until `typescript-eslint` supports TS 7 natively.
 - **Strict Compiler Settings (`tsconfig.json`, `tsconfig.build.json`):**
@@ -78,9 +78,9 @@ The Chargy stack is split into three distinct architectural layers:
 
 - **Node Unit & Security Suite (`vitest.config.ts`, `TZ=UTC`):**
   - `npm test` runs all `tests/**/*.test.ts` suites using `@oozcitak/dom` for lightweight DOM verification.
-  - `npm run test:coverage` enforces **33 per-file branch-coverage gates** (`60 %`–`100 %`) across all Layer A modules (3/3), all Layer B modules (8/8), and 22 pure-logic Layer C / CTR-EV / PTB-DCC / verification-report modules.
+  - `npm run test:coverage` enforces **34 per-file branch-coverage gates** (`60 %`–`100 %`) across all Layer A modules (3/3), all Layer B modules (8/8), and 23 pure-logic Layer C / CTR-EV / PTB-DCC / verification-report modules.
 - **Combined Node + Headless Chromium Suite (`vitest.combined.config.ts`):**
-  - `npm run test:coverage:combined` runs both `tests/**/*.test.ts` (Node) and `tests/**/*.browser.ts` (Playwright Chromium, e.g. real IndexedDB `trustStore.browser.ts` and `verificationReview.browser.ts`), enforcing additional browser-backed branch-coverage gates (`trustStore.ts`, `livePOISession.ts`, `verificationReviewView.ts`, `measurementTrace.ts`, `verificationEvidence.ts`).
+  - `npm run test:coverage:combined` runs both `tests/**/*.test.ts` (Node) and `tests/**/*.browser.ts` (Playwright Chromium, e.g. real IndexedDB `trustStore.browser.ts` and `verificationReview.browser.ts`), enforcing additional browser-backed branch-coverage gates (`trustStore.ts`, `rejectedEntryView.ts`, `livePOISession.ts`, `verificationReviewView.ts`, `measurementTrace.ts`, `verificationEvidence.ts`).
 - **Compiled `dist/` & Integration Checks:**
   - `node scripts/test-archive.mjs` exercises IndexedDB v1→v2 migration, cursor pagination, integrity checks, and deletion in headless Chromium against the compiled `dist/sessionEvidenceStore.js`.
   - `npm run test:integration` (`scripts/test-core-poi.mjs`) exercises end-to-end Core + WWCP-POI integration flows.
@@ -115,7 +115,7 @@ npm test                          # Vitest Node suite (TZ=UTC)
 
 # Full verification & release checks (CI parity)
 npm run verify                    # typecheck && lint && build && test
-npm run test:coverage             # 33 per-file branch-coverage gates (Node)
+npm run test:coverage             # 34 per-file branch-coverage gates (Node)
 npm run test:coverage:combined    # Node + Playwright Chromium browser tests & gates
 npm run test:consumer             # Packed .tgz + strict NodeNext consumer + source maps
 npm run test:installed            # Installed-consumer contract checks

@@ -186,7 +186,7 @@ export function liveEVSEId(station: unknown): string | undefined {
     if (station === null || typeof station !== 'object') return undefined;
     const evse: unknown = (station as { EVSE?: unknown }).EVSE;
     if (evse === null || typeof evse !== 'object') return undefined;
-    const id: unknown = (evse as { '@id'?: unknown })['@id'];
+    const id = (evse as { '@id'?: unknown })['@id'];
     return typeof id === 'string' ? stationEVSEId(id) : undefined;
 }
 

@@ -9,15 +9,73 @@ versions and are always listed first below.
 
 ## [Unreleased]
 
+
+## [0.10.0] - 2027-01-02
+
 ### Changed
 
+- **BREAKING (via `@open-charging-cloud/chargy-core` 0.28.0, `^0.28.0`,
+  re-exported through [`src/index.ts`](src/index.ts)) — an OCMF file with
+  several transactions is now several charging sessions.** Each has its own
+  readings and its own result. Applications have to show every entry of
+  `chargingSessions`. When some records of a file cannot be read, the record
+  states the error `OCMF_RECORDS_UNREADABLE`. Reports made earlier from such
+  files no longer reproduce. The runtime tree uses `@vanaheimr/dcc` 0.7.0,
+  `@vanaheimr/cose` 0.21.0, `@vanaheimr/metrological-cbor` 0.16.0 and
+  `@noble/post-quantum` 0.8.2, each installed once.
+- **BREAKING (via `@open-charging-cloud/wwcp-poi` 0.10.0, `^0.10.0`, re-exported
+  through [`src/wwcpPoi.ts`](src/wwcpPoi.ts)) — trust anchors whose URL names
+  user information, an invalid host or port, or a host that is not ASCII are
+  refused.** Check the anchors an application ships.
+- **BREAKING — `TrustStore.listTrustSnapshot()` also returns `rejected`**, the
+  stored anchors the installed WWCP/POI refuses. Own implementations or test
+  doubles need the field. `listAnchors()` returns only usable anchors, and
+  `trustSnapshot(id)` throws the reason for a refused one.
+- A replay with another software version says so. The same findings read "Same
+  findings with another software version". Different findings are not called a
+  forgery, since another version can reach other findings from the same data;
+  only the version that made the report can settle it. This applies to the
+  report view, refused endorsements, service answers and the long-term view.
 - CI no longer fails when GitHub has no macOS runner free. The macOS build runs
   as a workflow run of its own; without a runner it is skipped with a warning,
   and the reproducibility report covers Linux and Windows only. A macOS build
   that runs and fails still fails CI.
 
+- Update the development tools: `typescript-eslint` 8.79.0, `@oozcitak/dom`
+  5.2.2, `ajv` 8.21.0 and `rimraf` 6.1.7.
+
+### Security
+
+- **Edited records no longer show changed readings as validly signed.** Core
+  0.28.0 compares the displayed value, time, unit, scale and meter of a record
+  read as JSON (`.chargy`, CTR JSON) with the signed data. Original files of the
+  manufacturers were not affected. It also keeps a calibration certificate or a
+  deeply nested XML file from stalling the verification. See
+  [`SECURITY.md`](SECURITY.md).
+
+### Added
+
+- [`src/sessionNotices.ts`](src/sessionNotices.ts): `sessionNotices` and
+  `renderSessionNotices` show the errors and warnings Core states for a record,
+  session, series and reading, apart from the results.
+  `renderSessionVerificationView` includes them for live sessions, so hosts that
+  use `SessionPOIPanel` need no change. Warnings such as
+  `Verification_OutdatedCryptography` and `Verification_TransactionNotCompleted`
+  appear as notes and do not look like a failure. A reading that differs from
+  the signed data names this reason even where Core gives only the status
+  `InvalidMeasurement`.
+- [`src/rejectedEntryView.ts`](src/rejectedEntryView.ts) (`renderRejectedEntry`)
+  and `TrustStore.stationProofSnapshot()`.
+- The report view shows the number of errors of the record when there are any.
+- Reports of ChargyCore.RS, and v7 reports of ChargyCore.NET, open and show the
+  name of their implementation.
+
 ### Fixed
 
+- A stored trust anchor, station proof or witness policy that the installed
+  WWCP/POI refuses no longer makes the whole list fail. Usable entries keep
+  working. The refused one is shown as invalid with the reason, grants no trust
+  and can be deleted. Nothing is deleted or rewritten without being asked.
 - A calibration certificate the record declares but nobody supplied
   (`missing-certificate`) no longer reads "No digest declared", "DCC schema:
   Invalid", "Unsigned" and "Consistent". Core fills these fields with

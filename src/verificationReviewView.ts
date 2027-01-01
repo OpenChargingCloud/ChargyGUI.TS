@@ -5,7 +5,7 @@ import { renderReportDCCVerification } from './dccVerificationView.js';
 import { renderReportEnergyBalances } from './evBalanceView.js';
 import { measurementTraces, type MeasurementTrace } from './measurementTrace.js';
 import type { IEVRenderOptions } from './evLocalization.js';
-import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import { namedDigest, softwareDifference, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
 import { applicationCheckFields } from './applicationCheckView.js';
 import {
     supportsVerificationEndorsements,
@@ -83,6 +83,9 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
     if (report.createdAt) item(t('created', 'Created', 'Erstellt'), report.createdAt);
     item('Import', report.importStatus);
     item(t('rejected', 'Rejected inputs', 'Abgewiesene Eingaben'), String(report.invalidDataSetCount));
+    if (report.recordErrorCount > 0)
+        item(t('recordErrors', 'Errors of the record, for example parts that could not be read',
+            'Fehler des Datensatzes, zum Beispiel nicht lesbare Teile'), String(report.recordErrorCount));
     item(heading, namedDigest('SHA-256', decisionLog.reportSha256));
     item(t('policy', 'Report policy', 'Berichtsrichtlinie'), namedDigest('SHA-256', report.policySha256));
     if (report.policy.dccTrustSha256)
@@ -232,6 +235,8 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
                 field(t('refusal', 'Outcome', 'Ergebnis'), t('refused',
                     'This signer did not confirm the report: its own check found something else.',
                     'Dieser Signierende hat den Bericht nicht bestätigt: Seine eigene Prüfung ergab etwas anderes.'));
+                const software = softwareDifference(report.software, replay.implementation, false, options);
+                if (software !== undefined) field(t('softwareNote', 'Other software', 'Andere Software'), software);
                 // The stored report is bound by the signed digest, so the paths are recomputed here, not believed.
                 if (endorsement.report) {
                     const { differences, truncated } = review.differencesFrom(endorsement.report);
@@ -449,11 +454,20 @@ export function renderVerificationReview(review: VerificationReview, doc: Docume
                 heading + ' · ' + match(replay.reportMatches),
                 t('policy', 'Report policy', 'Berichtsrichtlinie') + ' · ' + match(replay.policyMatches)
             ].join(' / ');
+            const software = replay.reportMatches ? undefined : softwareDifference(
+                replay.originalReport.software, replay.actualReport.software, replay.findingsMatch, options);
+            if (software !== undefined) {
+                const note = result.appendChild(doc.createElement('p'));
+                note.setAttribute('data-software', replay.findingsMatch ? 'same-findings' : 'other-findings');
+                note.textContent = software;
+            }
             for (const path of replay.differences) result.appendChild(doc.createElement('pre')).textContent = path;
             if (replay.truncated) result.appendChild(doc.createElement('p')).textContent =
                 t('truncated', 'Additional differences omitted', 'Weitere Abweichungen ausgeblendet');
             lastReplay = replay;
             return replay.reproduced ? t('reproduced', 'Reproduced', 'Reproduziert') :
+                replay.findingsMatch && replay.policyMatches
+                    ? t('findingsReproduced', 'Same findings with another software version', 'Gleiche Befunde mit anderer Softwareversion') :
                 t('mismatch', 'Replay differs', 'Abweichung bei erneuter Prüfung');
         });
     }

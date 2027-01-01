@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2018-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of ChargyGUI <https://github.com/OpenChargingCloud/ChargyGUI.TS>
  *
  * Licensed under the Affero GPL license, Version 3.0 (the "License");
@@ -40,11 +40,13 @@ export * from "./poiURLs.js";
 export * from "./poiWitnessManagement.js";
 export * from "./poiWitnessTrust.js";
 export * from "./pricePublicationData.js";
+export { renderRejectedEntry, type RejectedEntryOptions } from "./rejectedEntryView.js";
 export * from "./roamingNetworks.js";
 export * from "./securityFingerprint.js";
 export * from "./securityFingerprintView.js";
 export * from "./sessionEvidenceStore.js";
 export * from "./sessionMeterKeyView.js";
+export * from "./sessionNotices.js";
 export * from "./sessionPOIData.js";
 export * from "./sessionPOIPanel.js";
 export * from "./sessionPriceData.js";

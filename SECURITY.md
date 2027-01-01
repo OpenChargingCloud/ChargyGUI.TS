@@ -6,10 +6,21 @@ The following document gives you an overview of the security policy of the Charg
 
 The following versions are actively supported for security updates:
 
-| Version  | Supported          |
-| -------- | ------------------ |
-| >= 0.8.0 | :white_check_mark: |
-| < 0.8.0  | :x:                |
+| Version   | Supported          |
+| --------- | ------------------ |
+| >= 0.10.0 | :white_check_mark: |
+| < 0.10.0  | :x:                |
+
+Versions before 0.10.0 allow only `@open-charging-cloud/chargy-core` up to
+0.27.x. Those versions do not compare every reading shown by a charge
+transparency record read as JSON with its signed data, so an edited record can
+show another unit, scale, time or meter, and for ChargePoint also another value,
+as validly signed. In OCMF sessions this applies to the value of the last reading
+when its signed document was removed. A calibration certificate (DCC) can also
+stall them for minutes. Core 0.28.0 fixes this. Load a record again that was
+checked with an earlier version, if it was a converted file (`.chargy`, CTR JSON)
+and not the original file of the manufacturer.
+See the [Core release notes](https://github.com/OpenChargingCloud/ChargyCore.TS/blob/dc8c3e35b36c7d5b8c2dbaef8a5ae1094ede1300/CHANGELOG.md).
 
 Versions before 0.8.0 allow only `@open-charging-cloud/chargy-core` 0.22.x,
 whose EV reconciliation accepts unsigned station uncertainty and declared cable

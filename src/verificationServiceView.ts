@@ -1,4 +1,4 @@
-import { namedDigest, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
+import { namedDigest, softwareDifference, verificationTexts, type VerificationTextOptions } from './verificationTexts.js';
 import { fingerprintGroups, type IVerificationServiceConfig, type IVerificationServiceResult,
     type IVerificationSubmission } from './verificationService.js';
 import { applicationCheckFields } from './applicationCheckView.js';
@@ -220,6 +220,9 @@ export function renderVerificationServiceResult(result: IVerificationServiceResu
         refusal.appendChild(doc.createElement('p')).textContent = t('refusedNote',
             'The service replayed the package and did not obtain the same findings. Its signature says so and binds its own report, which travelled in the chain. The list below is recomputed from that report here; the list itself is not signed.',
             'Der Dienst hat das Paket nachgerechnet und nicht dieselben Befunde erhalten. Seine Signatur erklärt das und bindet seinen eigenen Bericht, der in der Kette mitgeliefert wurde. Die folgende Liste wird hier aus diesem Bericht neu berechnet; die Liste selbst ist nicht signiert.');
+        const software = claim?.replay && result.review
+            ? softwareDifference(result.review.report.software, claim.replay.implementation, false, options) : undefined;
+        if (software !== undefined) refusal.appendChild(doc.createElement('p')).textContent = software;
         // No branch for a missing report: since Core 0.24.0 an answer that refuses without its
         // report cannot be built and does not open, so such a chain never reaches this view.
         if (result.differences.length) {

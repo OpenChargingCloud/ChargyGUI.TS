@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const parent = resolve(process.argv.slice(2).find(arg => arg !== '--browser') ?? join(root, '..'));
 const pins = [
-    ['WWCP_POI.TS', '31138a4c6bc50989875c0b4241cd8786f60af8aa', ['index.js']],
-    ['ChargyCore.TS', '87fa74f66900d62f357defebf7f3bfe6efe17fec', ['node/index.js', 'browser/index.js']]
+    ['WWCP_POI.TS', 'b0bfe250067e4296357b6f95c11db54f6e215929', ['index.js']],
+    ['ChargyCore.TS', 'dc8c3e35b36c7d5b8c2dbaef8a5ae1094ede1300', ['node/index.js', 'browser/index.js']]
 ];
 const artifacts = join(root, 'artifacts');
 mkdirSync(artifacts, { recursive: true });

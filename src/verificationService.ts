@@ -122,7 +122,7 @@ export function verificationSubmission(review: VerificationReview): IVerificatio
         evidence, isChain: review.hasChain, endorsements: review.chain?.endorsements ?? 0,
         packageSha512: review.packageSha512, bytes: evidence.byteLength,
         inputs: review.report.inputs.map(input => ({
-            name: input.name, mediaType: input.mediaType ?? null, bytes: input.bytes, sha256: input.sha256
+            name: input.name, mediaType: input.mediaType, bytes: input.bytes, sha256: input.sha256
         })),
         sessions: review.report.sessions.length,
         application: review.application,

@@ -1,6 +1,6 @@
 {
   "name": "@open-charging-cloud/chargy-gui",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Shared HTML/DOM presentation components for Chargy Web, Desktop and Mobile transparency applications, strictly separated from ChargyCore under WELMEC 7.2 / PTB-A 50.7.",
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -63,27 +63,27 @@
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
-    "@open-charging-cloud/chargy-core": "^0.27.0",
-    "@open-charging-cloud/wwcp-poi": "^0.9.0"
+    "@open-charging-cloud/chargy-core": "^0.28.0",
+    "@open-charging-cloud/wwcp-poi": "^0.10.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@oozcitak/dom": "5.2.1",
+    "@oozcitak/dom": "5.2.2",
     "@types/node": "^26.6.12",
-    "@vanaheimr/cose": "0.20.0",
+    "@vanaheimr/cose": "0.21.0",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "ajv": "8.20.0",
+    "ajv": "8.21.0",
     "ajv-formats": "3.0.1",
     "ajv-formats-draft2019": "1.6.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "playwright": "1.66.1",
     "playwright-core": "1.66.1",
-    "rimraf": "^6.1.6",
+    "rimraf": "^6.1.7",
     "rolldown": "1.5.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "^8.77.0",
+    "typescript-eslint": "^8.79.0",
     "typescript7": "npm:typescript@7.1.2",
     "vitest": "^5.1.2"
   },

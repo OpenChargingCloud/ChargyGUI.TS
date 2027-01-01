@@ -4,6 +4,7 @@ import { trustAnchorStorageId } from './trustStore.js';
 import type { TrustStore } from './trustStore.js';
 import { POITrustService } from './poiTrustContext.js';
 import { renderPOIFailure } from './poiVerificationView.js';
+import { verificationTexts } from './verificationTexts.js';
 import { renderSessionVerificationView, type SessionVerificationInput } from './sessionVerificationView.js';
 import { StationProofPanel } from './stationProofPanel.js';
 import type { SessionPOIEvidence } from './sessionPOIData.js';
@@ -126,9 +127,17 @@ export class SessionPOIPanel {
         controls.appendChild(document.createElement('summary')).textContent = this.localize('poiSessionDetails');
         controls.appendChild(document.createElement('p')).textContent = this.localize('poiSessionScope');
         try {
-            const { records } = await this.store.listTrustSnapshot();
+            const { records, rejected } = await this.store.listTrustSnapshot();
             if (this.disposed || generation !== this.generation) return;
             controls.open = records.length === 0;
+            if (rejected.length > 0) {
+                const { t } = verificationTexts('rejectedEntry', { localize: this.localize, language: this.language });
+                const note = controls.appendChild(document.createElement('p'));
+                note.className = 'trustManagementError';
+                note.setAttribute('data-rejected-anchors', String(rejected.length));
+                note.textContent = t('notOffered', 'Saved trust anchors this version does not accept and does not offer here',
+                    'Gespeicherte Vertrauensanker, die diese Version nicht akzeptiert und hier nicht anbietet') + ': ' + String(rejected.length);
+            }
             const bootstrap = this.evidence?.bootstrap;
             if (bootstrap !== undefined) {
                 const note = controls.appendChild(document.createElement('p'));

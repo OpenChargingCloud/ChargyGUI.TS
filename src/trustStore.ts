@@ -54,6 +54,44 @@ export interface ManuallyTrustedKey {
     readonly acceptedAt: string;
 }
 
+/**
+ * A saved entry this version refuses, for example a trust anchor whose URL WWCP/POI 0.10 no longer
+ * accepts. It is named with its reason so that it can be shown and deleted. It never grants trust,
+ * and the original stays as it was saved until the user deletes it.
+ */
+export interface RejectedStoredEntry {
+    readonly id: string;
+    readonly reason: string;
+    /** As saved and unverified, for display only. */
+    readonly original?: string;
+    /** As saved and unverified: when an anchor was imported or a station proof was retrieved. */
+    readonly savedAt?: string;
+}
+
+function rejectedEntry(value: unknown, error: unknown, original: string, savedAt: string): RejectedStoredEntry {
+    const record = object(value);
+    // The key path of both stores. Without it the entry could not be deleted either.
+    if (typeof record["id"] !== "string")
+        throw error;
+    const text = record[original], time = record[savedAt];
+    return { id: record["id"], reason: error instanceof Error ? error.message : String(error),
+        ...(typeof text === "string" ? { original: text } : {}),
+        ...(typeof time === "string" && Number.isFinite(Date.parse(time)) ? { savedAt: time } : {}) };
+}
+
+/** One refused anchor must not hide the others, nor its own deletion. */
+function readAnchors(values: readonly unknown[]): {
+    readonly records: readonly StoredTrustAnchor[]; readonly rejected: readonly RejectedStoredEntry[];
+} {
+    const records: StoredTrustAnchor[] = [], rejected: RejectedStoredEntry[] = [];
+    for (const value of values) {
+        try { records.push(readAnchor(value)); }
+        catch (error) { rejected.push(rejectedEntry(value, error, "qrCode", "importedAt")); }
+    }
+    records.sort((a, b) => b.importedAt.localeCompare(a.importedAt));
+    return { records, rejected };
+}
+
 /** Names/descriptions do not create duplicates between compact and URL forms. */
 export function trustAnchorStorageId(anchor: TrustAnchor): string {
     return trustPolicyId(anchor);
@@ -215,12 +253,13 @@ export class TrustStore {
         });
     }
 
+    /** The usable anchors. `listTrustSnapshot` also names the refused ones. */
     public async listAnchors(): Promise<readonly StoredTrustAnchor[]> {
         const values = await this.transaction<unknown[]>(anchorsStore, "readonly", (store, result) => {
             const request = store.getAll();
             request.onsuccess = (): void => { result(request.result as unknown[]); };
         });
-        return values.map(readAnchor).sort((a, b) => b.importedAt.localeCompare(a.importedAt));
+        return readAnchors(values).records;
     }
 
     public async hasAnchor(anchor: TrustAnchor): Promise<boolean> {
@@ -242,18 +281,24 @@ export class TrustStore {
     public async trustSnapshot(anchorPolicyId: string): Promise<{
         readonly record: StoredTrustAnchor | undefined; readonly deleted: ReadonlySet<string>;
     }> {
-        const { records, deleted } = await this.readTrustSnapshot(anchorPolicyId);
+        const { records, rejected, deleted } = await this.readTrustSnapshot(anchorPolicyId);
+        // Asked for by its identifier, a refused anchor is an error and not a missing one.
+        if (rejected[0] !== undefined)
+            throw new Error(rejected[0].reason);
         return { record: records[0], deleted };
     }
 
+    /** `records` are usable, `rejected` are saved but refused by this version and grant nothing. */
     public async listTrustSnapshot(): Promise<{
-        readonly records: readonly StoredTrustAnchor[]; readonly deleted: ReadonlySet<string>;
+        readonly records: readonly StoredTrustAnchor[]; readonly rejected: readonly RejectedStoredEntry[];
+        readonly deleted: ReadonlySet<string>;
     }> {
         return this.readTrustSnapshot();
     }
 
     private async readTrustSnapshot(anchorPolicyId?: string): Promise<{
-        readonly records: readonly StoredTrustAnchor[]; readonly deleted: ReadonlySet<string>;
+        readonly records: readonly StoredTrustAnchor[]; readonly rejected: readonly RejectedStoredEntry[];
+        readonly deleted: ReadonlySet<string>;
     }> {
         const database = await this.open();
         return new Promise((resolve, reject) => {
@@ -267,8 +312,7 @@ export class TrustStore {
                 try {
                     const values = anchorPolicyId === undefined ? request.result as unknown[]
                         : request.result === undefined ? [] : [request.result as unknown];
-                    const records = values.map(readAnchor).sort((a, b) => b.importedAt.localeCompare(a.importedAt));
-                    resolve({ records, deleted: readDeletedKeys(exclusions.result as unknown[]) });
+                    resolve({ ...readAnchors(values), deleted: readDeletedKeys(exclusions.result as unknown[]) });
                 }
                 catch (error) { reject(error instanceof Error ? error : new Error('Invalid POI trust snapshot')); }
             };
@@ -336,19 +380,16 @@ export class TrustStore {
     /** Delete only the selected identity's policies, never every operator claiming the same network ID. */
     public async deleteRoamingNetwork(anchorPolicyIds: readonly string[]): Promise<number> {
         const selected = new Set(anchorPolicyIds);
-        return this.transaction([anchorsStore, stationProofsStore], "readwrite", (store, result, fail) => {
-            const request = store.getAll();
+        return this.transaction([anchorsStore, stationProofsStore], "readwrite", (store, result) => {
+            // By key alone: deleting needs no readable record, neither this one nor any other.
+            const request = store.getAllKeys();
             request.onsuccess = (): void => {
-                try {
-                    const records = (request.result as unknown[]).map(readAnchor)
-                        .filter(record => selected.has(record.id));
-                    for (const record of records) {
-                        store.delete(record.id);
-                        deletePolicyProofs(store.transaction, record.id);
-                    }
-                    result(records.length);
+                const ids = request.result.filter((id): id is string => typeof id === "string" && selected.has(id));
+                for (const id of ids) {
+                    store.delete(id);
+                    deletePolicyProofs(store.transaction, id);
                 }
-                catch (error) { fail(error); }
+                result(ids.length);
             };
         });
     }
@@ -399,17 +440,26 @@ export class TrustStore {
         }, signal);
     }
 
+    /** The usable proofs among the newest `limit` ones. `stationProofSnapshot` also names the refused ones. */
     public async listStationProofs(policyId: string, limit: number = 10): Promise<readonly StoredStationProof[]> {
+        return (await this.stationProofSnapshot(policyId, limit)).records;
+    }
+
+    public async stationProofSnapshot(policyId: string, limit: number = 10): Promise<{
+        readonly records: readonly StoredStationProof[]; readonly rejected: readonly RejectedStoredEntry[];
+    }> {
         if (!Number.isInteger(limit) || limit < 1 || limit > 100)
             throw new Error('Invalid saved proof limit');
         return this.transaction(stationProofsStore, 'readonly', (store, result, fail) => {
-            const records: StoredStationProof[] = [];
+            const records: StoredStationProof[] = [], rejected: RejectedStoredEntry[] = [];
             const request = store.index('byPolicyTime').openCursor(proofPolicyRange(policyId), 'prev');
             request.onsuccess = (): void => {
                 try {
                     const cursor = request.result;
-                    if (cursor === null || records.length === limit) { result(records); return; }
-                    records.push(readStationProof(cursor.value));
+                    if (cursor === null || records.length + rejected.length === limit) { result({ records, rejected }); return; }
+                    const value: unknown = cursor.value;
+                    try { records.push(readStationProof(value)); }
+                    catch (error) { rejected.push(rejectedEntry(value, error, 'evseId', 'downloadedAt')); }
                     cursor.continue();
                 }
                 catch (error) { fail(error); }

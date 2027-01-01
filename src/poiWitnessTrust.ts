@@ -39,6 +39,23 @@ export class POIWitnessTrustStore implements WitnessPolicyRepository {
             tx.onabort=():void=>{reject(failure instanceof Error?failure:tx.error??new Error('Witness policy read failed'));};
         });
     }
+    /** The saved text as it is, also when `snapshot` refuses it. For display only, it grants nothing. */
+    public async storedText():Promise<string|undefined> {
+        const db=await this.open();return new Promise((resolve,reject)=>{
+            const request=db.transaction('configuration').objectStore('configuration').get('current');
+            request.onsuccess=():void=>{const value:unknown=request.result;resolve(value!==null&&typeof value==='object'&&'text' in value&&typeof value.text==='string'?value.text:undefined);};
+            request.onerror=():void=>{reject(request.error??new Error('Witness policy read failed'));};
+        });
+    }
+    /** Back to the bundled policy, which names no witness. Needs no readable record, so a refused one can be deleted. */
+    public async discard():Promise<void> {
+        const db=await this.open();
+        await new Promise<void>((resolve,reject)=>{
+            const tx=db.transaction('configuration','readwrite');tx.objectStore('configuration').delete('current');
+            tx.oncomplete=():void=>{resolve();};tx.onabort=():void=>{reject(tx.error??new Error('Witness policy update failed'));};
+        });
+        broadcastWitnessPolicyChange();
+    }
     public async replace(expectedRevision:string,text:string):Promise<void> {
         const candidate=witnessPolicySnapshot(text),db=await this.open();
         await new Promise<void>((resolve,reject)=>{
