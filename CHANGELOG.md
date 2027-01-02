@@ -76,6 +76,13 @@ versions and are always listed first below.
   WWCP/POI refuses no longer makes the whole list fail. Usable entries keep
   working. The refused one is shown as invalid with the reason, grants no trust
   and can be deleted. Nothing is deleted or rewritten without being asked.
+- A damaged entry of the local version history
+  ([`src/poiObservedHistory.ts`](src/poiObservedHistory.ts)) no longer hides the
+  other histories, nor blocks its own reset. It is shown with the reason and can
+  be reset after a warning. Until then the checks that need it keep failing; it
+  is never replaced by an empty history on its own.
+  `POIObservedHistoryStore.snapshot()` returns the intact and the damaged
+  entries, `list()` only the intact ones.
 - A calibration certificate the record declares but nobody supplied
   (`missing-certificate`) no longer reads "No digest declared", "DCC schema:
   Invalid", "Unsigned" and "Consistent". Core fills these fields with

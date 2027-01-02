@@ -80,7 +80,7 @@ The Chargy stack is split into three distinct architectural layers:
   - `npm test` runs all `tests/**/*.test.ts` suites using `@oozcitak/dom` for lightweight DOM verification.
   - `npm run test:coverage` enforces **34 per-file branch-coverage gates** (`60 %`–`100 %`) across all Layer A modules (3/3), all Layer B modules (8/8), and 23 pure-logic Layer C / CTR-EV / PTB-DCC / verification-report modules.
 - **Combined Node + Headless Chromium Suite (`vitest.combined.config.ts`):**
-  - `npm run test:coverage:combined` runs both `tests/**/*.test.ts` (Node) and `tests/**/*.browser.ts` (Playwright Chromium, e.g. real IndexedDB `trustStore.browser.ts` and `verificationReview.browser.ts`), enforcing additional browser-backed branch-coverage gates (`trustStore.ts`, `rejectedEntryView.ts`, `livePOISession.ts`, `verificationReviewView.ts`, `measurementTrace.ts`, `verificationEvidence.ts`).
+  - `npm run test:coverage:combined` runs both `tests/**/*.test.ts` (Node) and `tests/**/*.browser.ts` (Playwright Chromium, e.g. real IndexedDB `trustStore.browser.ts`, `poiObservedHistory.browser.ts` and `verificationReview.browser.ts`), enforcing additional browser-backed branch-coverage gates (`trustStore.ts`, `rejectedEntryView.ts`, `poiObservedHistory.ts`, `livePOISession.ts`, `verificationReviewView.ts`, `measurementTrace.ts`, `verificationEvidence.ts`).
 - **Compiled `dist/` & Integration Checks:**
   - `node scripts/test-archive.mjs` exercises IndexedDB v1→v2 migration, cursor pagination, integrity checks, and deletion in headless Chromium against the compiled `dist/sessionEvidenceStore.js`.
   - `npm run test:integration` (`scripts/test-core-poi.mjs`) exercises end-to-end Core + WWCP-POI integration flows.

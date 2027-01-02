@@ -351,9 +351,12 @@ export class TrustManagement {
                 await renderPOIWitnessManagement(list,this.localize,()=>this.generation===generation,()=>{void this.render();},this.language());
             }
             else if(this.page==='observations'){
-                const store=new POIObservedHistoryStore(),records=(await store.list()).filter(record=>record.state.points.length>0||record.state.conflicts.length>0);
+                const store=new POIObservedHistoryStore(),saved=await store.snapshot(),records=saved.records.filter(record=>record.state.points.length>0||record.state.conflicts.length>0);
                 if(this.generation!==generation)return;
-                if(records.length===0)this.text(list,this.localize('poiObservedEmpty'));
+                if(records.length===0&&saved.rejected.length===0)this.text(list,this.localize('poiObservedEmpty'));
+                for(const entry of saved.rejected)
+                    list.appendChild(renderRejectedEntry(entry,this.root.ownerDocument,{kind:'versionHistory',localize:this.localize,language:this.language(),
+                        onDelete:async()=>{await store.reset(entry.id);if(this.generation===generation)await this.render();}}));
                 for(const record of records){
                     const card=list.appendChild(document.createElement('article'));card.className='trustManagementCard';card.dataset['observationId']=record.id;
                     this.text(card,record.roamingNetworkId+' · '+record.operatorId);this.text(card,this.localize('poiObservedCount')+': '+String(record.state.points.length));

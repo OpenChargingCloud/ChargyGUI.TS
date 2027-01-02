@@ -1,5 +1,6 @@
 import {Checkpoint,checkpointVersionObservation,parseJSON,applyVerifiedTrustTransition,compareObservedVersions,emptyObservedVersions,observedVersionsChecksum} from '@open-charging-cloud/wwcp-poi';
 import type {VerifiedTrustTransition,JSONValue,ObservedVersions,VersionObservation,VersionComparison} from '@open-charging-cloud/wwcp-poi';
+import type {RejectedStoredEntry} from './trustStore.js';
 
 export const observedHistoryDatabase='ChargyPOIObservedHistory';
 export interface ObservationScope {readonly id:string;readonly policyId:string;readonly roamingNetworkId:string;readonly operatorId:string;}
@@ -31,6 +32,16 @@ function seal(input:Omit<StoredObservedHistory,'checksum'>):StoredObservedHistor
     const {checksum:_old,...body}=input as Omit<StoredObservedHistory,'checksum'>&{checksum?:string};
     if(new TextEncoder().encode(JSON.stringify(body)).length>16*1024*1024)throw new Error('Local version history capacity reached');
     return {...body,checksum:observedVersionsChecksum(body as unknown as JSONValue)};
+}
+/** A damaged history for display. Nothing in it is used, and checks that need it keep failing until the user resets it. */
+function damaged(value:unknown,error:unknown):RejectedStoredEntry {
+    const raw=value as Record<string,unknown>,id=raw['id'],network=raw['roamingNetworkId'],operator=raw['operatorId'],updated=raw['updatedAt'];
+    // The key path of the store. Without it the entry could not be reset either.
+    if(typeof id!=='string')throw error;
+    const subject=[network,operator].filter(item=>typeof item==='string').join(' · ');
+    return {id,reason:error instanceof Error?error.message:String(error),original:JSON.stringify(value),
+        ...(subject===''?{}:{subject}),
+        ...(typeof updated==='number'&&!Number.isNaN(new Date(updated).getTime())?{savedAt:new Date(updated).toISOString()}:{})};
 }
 function empty(scope:ObservationScope):StoredObservedHistory {
     return seal({...scope,generation:crypto.randomUUID(),updatedAt:Date.now(),state:emptyObservedVersions(),liveEvidence:{}});
@@ -114,11 +125,23 @@ export class POIObservedHistoryStore implements ObservedHistoryRepository {
         if(result.changed)channel?.postMessage({type:'observations',scopeId:scope.id});
         return result.report;
     }
-    public async list():Promise<readonly StoredObservedHistory[]> {
-        return this.transaction('readonly',(store,done,fail)=>{const request=store.getAll();request.onsuccess=():void=>{try{done((request.result as unknown[]).map(checked));}catch(error){fail(error);}};});
+    /** Only intact histories. `snapshot()` also names the damaged ones. */
+    public async list():Promise<readonly StoredObservedHistory[]> {return (await this.snapshot()).records;}
+    /** One damaged history must not hide the others, nor its own reset. */
+    public async snapshot():Promise<{readonly records:readonly StoredObservedHistory[];readonly rejected:readonly RejectedStoredEntry[]}> {
+        return this.transaction('readonly',(store,done,fail)=>{const request=store.getAll();request.onsuccess=():void=>{try{
+            const records:StoredObservedHistory[]=[],rejected:RejectedStoredEntry[]=[];
+            for(const value of request.result as unknown[]){try{records.push(checked(value));}catch(error){rejected.push(damaged(value,error));}}
+            done({records,rejected});
+        }catch(error){fail(error);}};});
     }
+    /** Only on the user's explicit decision: it gives up the protection against rollback for this scope. Needs no readable entry. */
     public async reset(id:string):Promise<void> {
-        await this.transaction<true>('readwrite',(store,done,fail)=>{const request=store.get(id);request.onsuccess=():void=>{try{const record=checked(request.result);store.put(empty(record));done(true);}catch(error){fail(error);}};});
+        await this.transaction<true>('readwrite',(store,done,fail)=>{const request=store.get(id);request.onsuccess=():void=>{try{
+            let record:StoredObservedHistory|undefined;try{record=checked(request.result);}catch{/* Damaged: its scope is not trusted either, so the next check starts a new history. */}
+            if(record===undefined)store.delete(id);else store.put(empty(record));
+            done(true);
+        }catch(error){fail(error);}};});
         notifyReset();channel?.postMessage('reset');
     }
 }

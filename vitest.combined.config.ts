@@ -31,6 +31,7 @@ export default defineConfig({
                 ...coverage.thresholds,
                 'src/trustStore.ts': { branches: 50 },
                 'src/rejectedEntryView.ts': { branches: 70 },
+                'src/poiObservedHistory.ts': { branches: 60 },
                 'src/livePOISession.ts': { branches: 65 },
                 'src/verificationReviewView.ts': { branches: 75 },
                 'src/measurementTrace.ts': { branches: 80 },

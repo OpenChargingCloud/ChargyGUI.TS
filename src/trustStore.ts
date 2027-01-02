@@ -66,6 +66,8 @@ export interface RejectedStoredEntry {
     readonly original?: string;
     /** As saved and unverified: when an anchor was imported or a station proof was retrieved. */
     readonly savedAt?: string;
+    /** As saved and unverified: what the entry says it belongs to, where its id does not tell. */
+    readonly subject?: string;
 }
 
 function rejectedEntry(value: unknown, error: unknown, original: string, savedAt: string): RejectedStoredEntry {
